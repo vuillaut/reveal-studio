@@ -1,0 +1,20 @@
+import { mount } from 'svelte';
+import '@fontsource/montserrat/400.css';
+import '@fontsource/montserrat/700.css';
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/700.css';
+import '@fontsource/lato/400.css';
+import '@fontsource/lato/700.css';
+import '@fontsource/league-gothic/400.css';
+import '@fontsource/josefin-sans/400.css';
+import '@fontsource/josefin-sans/700.css';
+import '@fontsource/merriweather-sans/400.css';
+import '@fontsource/merriweather-sans/700.css';
+import '@fontsource/oxygen/400.css';
+import '@fontsource/oxygen/700.css';
+import '@fontsource/quicksand/400.css';
+import '@fontsource/quicksand/700.css';
+import './app.css';
+import App from './components/App.svelte';
+
+mount(App, { target: document.getElementById('app')! });

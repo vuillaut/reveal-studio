@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest';
+import {
+  allSlides,
+  findBlock,
+  getBlocks,
+  getCode,
+  getConfig,
+  getFragment,
+  getFrame,
+  getGrid,
+  getNotes,
+  getShape,
+  getSlideSettings,
+  getTheme,
+  setCode,
+  setConfig,
+  setFragment,
+  setFrame,
+  setNotes,
+  setShape,
+  setSlideSettings,
+  setTheme,
+  slideId,
+} from '../src/core/deck';
+import { Editor } from '../src/core/editor';
+import { markdownToGrid, splitMarkdown } from '../src/core/markdown';
+import { normalize } from '../src/core/normalize';
+import {
+  alignBlocks,
+  createShapeBlock,
+  createTextBlock,
+  groupBlocks,
+  insertSlide,
+  moveSlide,
+  newSlide,
+  removeSlide,
+  ungroup,
+} from '../src/core/ops';
+import { parseHtml, serialize } from '../src/core/serialize';
+import { newDeckHtml } from '../src/core/template';
+
+function fresh() {
+  const doc = parseHtml(newDeckHtml('Test'));
+  normalize(doc);
+  return doc;
+}
+
+const roundtrip = (doc: Document) => serialize(parseHtml(serialize(doc)));
+
+describe('serialize', () => {
+  it('est stable : serialize(parse(f)) = f', () => {
+    const html = newDeckHtml('Démo');
+    expect(serialize(parseHtml(html))).toBe(html);
+  });
+
+  it('range les attributs dans un ordre fixe', () => {
+    const doc = parseHtml('<div class="reveal"><div class="slides"><section data-b="1" id="x" class="c" data-a="2"></section></div></div>');
+    expect(serialize(doc)).toContain('<section id="x" class="c" data-a="2" data-b="1">');
+  });
+
+  it('conserve commentaires, attributs inconnus et texte riche', () => {
+    const doc = fresh();
+    const s = allSlides(doc)[0];
+    s.setAttribute('data-agent', 'ajouté par un agent');
+    s.insertBefore(doc.createComment(' note '), s.firstChild);
+    const b = createTextBlock(doc, { x: 1, y: 2, w: 3, h: 4 }, '<p>a &lt; b &amp; <em>c</em>&nbsp;d</p>');
+    s.appendChild(b);
+    const out = roundtrip(doc);
+    expect(out).toContain('data-agent="ajouté par un agent"');
+    expect(out).toContain('<!-- note -->');
+    expect(out).toContain('<p>a &lt; b &amp; <em>c</em>&nbsp;d</p>');
+    expect(roundtrip(parseHtml(out))).toBe(out);
+  });
+});
+
+describe('normalize', () => {
+  it('est idempotent', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section><h1>Libre</h1>texte<div class="sl-block"><p>x</p></div></section><section><section></section></section></div></div>',
+    );
+    normalize(doc);
+    const once = serialize(doc);
+    normalize(doc);
+    expect(serialize(doc)).toBe(once);
+  });
+
+  it('range le contenu libre dans un bloc HTML et complète les blocs', () => {
+    const doc = parseHtml('<div class="reveal"><div class="slides"><section><h1>Libre</h1><div class="sl-block" data-block-type="text"><p>x</p></div></section></div></div>');
+    const rep = normalize(doc);
+    const s = allSlides(doc)[0];
+    const blocks = getBlocks(s);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].getAttribute('data-block-type')).toBe('html');
+    expect(blocks[0].querySelector('.sl-block-content > h1')).not.toBeNull();
+    expect(blocks[1].querySelector('.sl-block-content > p')).not.toBeNull();
+    expect(slideId(s)).toMatch(/^s-/);
+    expect(blocks.every((b) => b.getAttribute('data-block-id'))).toBe(true);
+    expect(rep.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('génère de nouveaux ids pour les doublons', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section data-slide-id="s-1"></section><section data-slide-id="s-1"></section></div></div>',
+    );
+    normalize(doc);
+    const ids = allSlides(doc).map(slideId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('ajoute config et thème absents', () => {
+    const doc = parseHtml('<p>rien</p>');
+    normalize(doc);
+    expect(getConfig(doc).width).toBe(960);
+    expect(doc.getElementById('gui-theme')).not.toBeNull();
+    expect(allSlides(doc)).toHaveLength(1);
+  });
+});
+
+describe('accesseurs', () => {
+  it('get(set(x)) = x pour le cadre', () => {
+    const doc = fresh();
+    const b = createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '');
+    const f = { x: 12.5, y: 30, w: 200, h: 80, rotation: 15 };
+    setFrame(b, f);
+    expect(getFrame(b)).toEqual(f);
+    expect(b.getAttribute('style')).toBe('left: 12.5px; top: 30px; width: 200px; height: 80px; transform: rotate(15deg)');
+  });
+
+  it('lit un style écrit autrement', () => {
+    const doc = parseHtml('<div class="sl-block" style="width:50px;LEFT : 10px ;top:5px;height:20px"></div>');
+    const b = doc.querySelector('.sl-block')!;
+    expect(getFrame(b)).toEqual({ x: 10, y: 5, w: 50, h: 20, rotation: 0 });
+  });
+
+  it('fragments', () => {
+    const doc = fresh();
+    const b = createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '');
+    setFragment(b, { style: 'fade-up', index: 2 });
+    expect(getFragment(b)).toEqual({ style: 'fade-up', index: 2 });
+    setFragment(b, null);
+    expect(getFragment(b)).toBeNull();
+    expect(b.className).toBe('sl-block');
+  });
+
+  it('notes', () => {
+    const doc = fresh();
+    const s = allSlides(doc)[0];
+    setNotes(s, 'ligne 1\nligne <2>');
+    expect(getNotes(s)).toBe('ligne 1\nligne <2>');
+    setNotes(s, '');
+    expect(s.querySelector('aside')).toBeNull();
+  });
+
+  it('réglages de slide', () => {
+    const doc = fresh();
+    const s = allSlides(doc)[0];
+    setSlideSettings(s, { name: 'Vue d’ensemble', transition: 'zoom', autoSlide: 2.5, hidden: true, backgroundColor: '#123456' });
+    const g = getSlideSettings(s);
+    expect(g.name).toBe('vue-d-ensemble');
+    expect(g.transition).toBe('zoom');
+    expect(g.autoSlide).toBe(2.5);
+    expect(g.hidden).toBe(true);
+    expect(s.getAttribute('data-autoslide')).toBe('2500');
+  });
+
+  it('forme et code', () => {
+    const doc = fresh();
+    const sh = createShapeBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, 'star', '#ff0000');
+    setShape(sh, { stroke: '#000000', strokeWidth: 3 });
+    expect(getShape(sh)).toEqual({ kind: 'star', fill: '#ff0000', stroke: '#000000', strokeWidth: 3 });
+    setShape(sh, { kind: 'ellipse' });
+    expect(getShape(sh).kind).toBe('ellipse');
+    expect(getShape(sh).fill).toBe('#ff0000');
+
+    const cb = createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '');
+    setCode(cb, { code: 'if (a < b) {}', language: 'javascript', lineNumbers: false, highlight: '1' });
+    expect(getCode(cb)).toEqual({ code: 'if (a < b) {}', language: 'javascript', lineNumbers: true, highlight: '1' });
+  });
+
+  it('config et thème', () => {
+    const doc = fresh();
+    setConfig(doc, { transition: 'fade', width: 1280, height: 720 });
+    expect(getConfig(doc)).toMatchObject({ transition: 'fade', width: 1280, height: 720, controls: true });
+    setTheme(doc, { accent: '#ff0000' });
+    expect(getTheme(doc).accent).toBe('#ff0000');
+    expect(getTheme(doc).bg).toBe('#ffffff');
+  });
+});
+
+describe('opérations', () => {
+  it('insère, déplace et supprime des slides dans la grille', () => {
+    const doc = fresh();
+    const first = slideId(allSlides(doc)[0]);
+    const a = newSlide(doc);
+    const b = newSlide(doc);
+    insertSlide(doc, first, a, 'h');
+    insertSlide(doc, slideId(a), b, 'v');
+    expect(getGrid(doc).map((c) => c.length)).toEqual([1, 2]);
+    // la pile garde ses attributs
+    const stack = b.parentElement!;
+    stack.setAttribute('data-x', '1');
+    moveSlide(doc, first, { h: 1, v: 2, newColumn: false });
+    expect(getGrid(doc).map((c) => c.map(slideId))).toEqual([[slideId(a), slideId(b), first]]);
+    expect(serialize(doc)).toContain('data-x="1"');
+    removeSlide(doc, slideId(a));
+    removeSlide(doc, slideId(b));
+    expect(getGrid(doc).map((c) => c.length)).toEqual([1]);
+    // jamais de deck vide
+    removeSlide(doc, first);
+    expect(allSlides(doc)).toHaveLength(1);
+  });
+
+  it('groupe et dégroupe en conservant les positions absolues', () => {
+    const doc = fresh();
+    const s = allSlides(doc)[0];
+    s.textContent = '';
+    const a = createTextBlock(doc, { x: 100, y: 100, w: 50, h: 50 }, 'a');
+    const b = createTextBlock(doc, { x: 300, y: 200, w: 50, h: 50 }, 'b');
+    s.append(a, b);
+    const ida = a.getAttribute('data-block-id')!;
+    const gid = groupBlocks(doc, [ida, b.getAttribute('data-block-id')!])!;
+    expect(getFrame(findBlock(doc, gid)!)).toMatchObject({ x: 100, y: 100, w: 250, h: 150 });
+    expect(getFrame(a)).toMatchObject({ x: 0, y: 0 });
+    expect(roundtrip(doc)).toBe(serialize(doc));
+    ungroup(doc, gid);
+    expect(getFrame(a)).toMatchObject({ x: 100, y: 100 });
+    expect(getFrame(b)).toMatchObject({ x: 300, y: 200 });
+  });
+
+  it('aligne un bloc seul sur la slide', () => {
+    const doc = fresh();
+    const s = allSlides(doc)[0];
+    const a = createTextBlock(doc, { x: 10, y: 10, w: 100, h: 100 }, 'a');
+    s.append(a);
+    alignBlocks(doc, [a.getAttribute('data-block-id')!], 'hcenter');
+    expect(getFrame(a).x).toBe(430);
+  });
+});
+
+describe('markdown', () => {
+  it('découpe slides horizontales, verticales et notes', () => {
+    const parts = splitMarkdown('# A\n\n---\n## B\n--\n## C\nNote: dire bonjour');
+    expect(parts.map((c) => c.length)).toEqual([1, 2]);
+    expect(parts[1][1].notes).toBe('dire bonjour');
+  });
+
+  it('crée titre, texte et code', () => {
+    const doc = fresh();
+    const grid = markdownToGrid(doc, '## Titre\n\n- un\n- deux\n\n```js\nlet a = 1;\n```');
+    const blocks = getBlocks(grid[0][0]);
+    expect(blocks.map((b) => b.getAttribute('data-block-type'))).toEqual(['text', 'text', 'code']);
+    expect(getCode(blocks[2]).language).toBe('js');
+  });
+});
+
+describe('Editor', () => {
+  it('annule et rétablit', () => {
+    const ed = new Editor(newDeckHtml('x'));
+    const before = ed.html();
+    ed.exec((doc) => setConfig(doc, { loop: true }));
+    expect(getConfig(ed.doc).loop).toBe(true);
+    ed.undo();
+    expect(ed.html()).toBe(before);
+    ed.redo();
+    expect(getConfig(ed.doc).loop).toBe(true);
+  });
+
+  it('regroupe les saisies rapprochées', () => {
+    const ed = new Editor(newDeckHtml('x'));
+    const before = ed.html();
+    ed.exec((doc) => setConfig(doc, { autoSlide: 1 }), 'k');
+    ed.exec((doc) => setConfig(doc, { autoSlide: 2 }), 'k');
+    ed.undo();
+    expect(ed.html()).toBe(before);
+  });
+});

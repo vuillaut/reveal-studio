@@ -1,0 +1,42 @@
+{
+  "name": "reveal-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "reveal-studio": "server/cli.js"
+  },
+  "scripts": {
+    "dev": "node server/dev.js",
+    "build": "vite build",
+    "start": "vite build && node server/cli.js",
+    "test": "vitest run",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@fastify/static": "^8.3.0",
+    "@fontsource/josefin-sans": "^5.3.0",
+    "@fontsource/lato": "^5.3.0",
+    "@fontsource/league-gothic": "^5.3.0",
+    "@fontsource/merriweather-sans": "^5.3.0",
+    "@fontsource/montserrat": "^5.3.0",
+    "@fontsource/open-sans": "^5.3.0",
+    "@fontsource/oxygen": "^5.3.0",
+    "@fontsource/quicksand": "^5.3.0",
+    "fastify": "^5.12.8",
+    "highlight.js": "^11.12.0",
+    "jszip": "^3.10.2",
+    "marked": "^18.2.1",
+    "reveal.js": "^5.2.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "jsdom": "^29.1.1",
+    "svelte": "^5.58.0",
+    "svelte-check": "^4.7.8",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,109 @@
+/* reveal-studio — styles communs à l'éditeur et à la présentation. Fichier réécrit par reveal-studio : mettez vos styles dans custom.css. */
+
+@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/montserrat-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/montserrat-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Open Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/open-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Open Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/open-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Lato'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/lato-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Lato'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/lato-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'League Gothic'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/league-gothic-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Josefin Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/josefin-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Josefin Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/josefin-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Merriweather Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/merriweather-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Merriweather Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/merriweather-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Oxygen'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/oxygen-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Oxygen'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/oxygen-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Quicksand'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/quicksand-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Quicksand'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/quicksand-latin-700-normal.woff2') format('woff2'); }
+
+:root, :host {
+  --gui-bg: #ffffff;
+  --gui-text: #333333;
+  --gui-heading: #111111;
+  --gui-accent: #2a76dd;
+  --gui-font-heading: "Montserrat", sans-serif;
+  --gui-font-body: "Open Sans", sans-serif;
+}
+
+.reveal-viewport { background-color: var(--gui-bg); }
+.reveal .slides { text-align: left; }
+.reveal .slides section { height: 100%; padding: 0; box-sizing: border-box; }
+.reveal .slides section[data-gui-clip] { overflow: hidden; }
+
+.reveal .sl-block { position: absolute; box-sizing: border-box; }
+.reveal .sl-block[data-gui-hidden] { display: none; }
+.reveal .sl-block-content {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  color: var(--gui-text);
+  font-family: var(--gui-font-body);
+  font-size: 28px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  text-align: left;
+}
+.reveal .sl-block-content h1,
+.reveal .sl-block-content h2,
+.reveal .sl-block-content h3,
+.reveal .sl-block-content h4 {
+  font-family: var(--gui-font-heading);
+  color: var(--gui-heading);
+  font-weight: 700;
+  line-height: 1.1;
+  margin: 0 0 0.35em;
+  text-transform: none;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+.reveal .sl-block-content h1 { font-size: 2.3em; }
+.reveal .sl-block-content h2 { font-size: 1.7em; }
+.reveal .sl-block-content h3 { font-size: 1.3em; }
+.reveal .sl-block-content h4 { font-size: 1.1em; }
+.reveal .sl-block-content p { margin: 0 0 0.5em; }
+.reveal .sl-block-content ul,
+.reveal .sl-block-content ol { margin: 0 0 0.5em; padding-left: 1.3em; display: block; }
+.reveal .sl-block-content li { margin: 0.15em 0; }
+.reveal .sl-block-content blockquote {
+  margin: 0 0 0.5em;
+  padding: 0.2em 0 0.2em 0.8em;
+  border-left: 4px solid var(--gui-accent);
+  font-style: italic;
+}
+.reveal .sl-block-content a { color: var(--gui-accent); }
+.reveal .sl-block-content > :last-child { margin-bottom: 0; }
+
+.reveal .sl-block[data-block-type="image"] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+}
+.reveal .sl-block[data-block-type="shape"] svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.reveal .sl-block[data-block-type="code"] .sl-block-content { font-size: 20px; }
+.reveal .sl-block[data-block-type="code"] pre {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  font-size: 1em;
+  text-align: left;
+  box-shadow: none;
+}
+.reveal .sl-block[data-block-type="code"] pre code {
+  display: block;
+  height: 100%;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 0.7em 0.9em;
+  font-family: Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: auto;
+  border-radius: 6px;
+}
