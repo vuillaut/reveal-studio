@@ -6,6 +6,12 @@ const VOID = new Set([
 ]);
 const RAW = new Set(['script', 'style']);
 const INDENT = '  ';
+/** Éléments de type bloc, ou non affichés : un retour à la ligne à côté d'eux ne change pas le rendu. */
+const SEPARATE = new Set([
+  'address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'dd', 'div', 'dl', 'dt', 'fieldset',
+  'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li',
+  'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul', 'script', 'style', 'template', 'noscript', 'link', 'meta',
+]);
 
 function isStructural(el: Element): boolean {
   const t = el.localName;
@@ -74,8 +80,25 @@ function inline(node: Node): string {
   }
 }
 
+/**
+ * Deux enfants se touchent sans espace entre eux (`<span>A</span><span>B</span>`, `A<em>B</em>`) :
+ * les mettre sur des lignes séparées ajouterait un espace visible.
+ */
+function touches(el: Element): boolean {
+  // \u0001 : élément de type bloc (ou non affiché), un espace à côté ne se voit pas. \u0000 : le reste.
+  const seq = [...el.childNodes]
+    .map((n) => (n.nodeType === 3 ? n.nodeValue || '' : n.nodeType === 1 && SEPARATE.has((n as Element).localName) ? '\u0001' : '\u0000'))
+    .join('');
+  return /\u0000(?=[^\s\u0001])|[^\s\u0001](?=\u0000)/.test(seq);
+}
+
 function block(el: Element, depth: number, out: string[]) {
   const pad = INDENT.repeat(depth);
+  if (touches(el)) {
+    // Contenu écrit tel quel, sur une ligne, pour ne pas changer le rendu.
+    out.push(pad + inline(el));
+    return;
+  }
   out.push(pad + openTag(el));
   el.childNodes.forEach((child) => {
     if (child.nodeType === 3) {

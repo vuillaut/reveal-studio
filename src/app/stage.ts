@@ -26,7 +26,6 @@ const POST_CSS = `
 .gui-stage .sl-block { user-select: none; -webkit-user-select: none; }
 .gui-stage [contenteditable] { outline: none; cursor: text; user-select: text; -webkit-user-select: text; }
 .gui-stage [data-gui-flow-edit] { outline: 2px dashed #2a76dd !important; outline-offset: 4px; }
-.gui-stage a { pointer-events: none; }
 `;
 
 const sheets = {
@@ -95,12 +94,11 @@ function rewriteSelectors(rules: CSSRuleList) {
 }
 
 /**
- * Feuilles que l'éditeur fournit déjà : tout lib/ pour un deck reveal-studio, lib/gui-blocks.css sinon.
- * custom.css est géré à part.
+ * Feuilles que l'éditeur fournit déjà : tout lib/ et custom.css (géré à part) pour un deck reveal-studio,
+ * lib/gui-blocks.css sinon. Un deck écrit à la main qui lie custom.css le charge comme ses autres feuilles.
  */
 function providedByEditor(href: string, studio: boolean): boolean {
-  if (/^(\.\/)?custom\.css$/.test(href)) return true;
-  return studio ? /^(\.\/)?lib\//.test(href) : /^(\.\/)?lib\/gui-blocks\.css$/.test(href);
+  return studio ? /^(\.\/)?(lib\/|custom\.css$)/.test(href) : /^(\.\/)?lib\/gui-blocks\.css$/.test(href);
 }
 
 async function fetchText(url: string): Promise<string> {
@@ -252,13 +250,20 @@ export function clearDeckStyles() {
 const allSheets = () =>
   studioDeck
     ? [sheets.pre, sheets.gui, sheets.code, sheets.theme, ...deckSheets, sheets.custom, sheets.post]
-    : [sheets.pre, ...deckSheets, sheets.blocks, sheets.custom, sheets.post];
+    : [sheets.pre, ...deckSheets, sheets.blocks, sheets.post];
 
 export interface StageOptions {
   width: number;
   height: number;
   scale: number;
   highlight?: boolean;
+}
+
+/** Option `center` du deck ouvert (centrage vertical des slides par reveal.js). */
+let deckCenter = false;
+
+export function setDeckCenter(center: boolean) {
+  deckCenter = center;
 }
 
 /** Affiche une copie de `section` dans `host`. Renvoie la copie (pour les retours visuels pendant un glisser). */
@@ -305,6 +310,13 @@ export function renderSlide(host: HTMLElement, section: Element, o: StageOptions
   root.appendChild(viewport);
   host.style.width = `${o.width * o.scale}px`;
   host.style.height = `${o.height * o.scale}px`;
+
+  // reveal.js centre la slide verticalement : top = (hauteur − hauteur du contenu) / 2.
+  // Pas pour une slide à blocs : leurs positions sont comptées depuis le haut de la slide dans l'éditeur.
+  if ((deckCenter || clone.classList.contains('center')) && !clone.querySelector(':scope > .sl-block') && host.isConnected) {
+    for (const k of ['bottom', 'height']) clone.style.setProperty(k, 'auto', 'important');
+    clone.style.setProperty('top', `${Math.max((o.height - clone.scrollHeight) / 2, 0)}px`, 'important');
+  }
 
   if (o.highlight !== false) {
     clone.querySelectorAll('pre code').forEach((c) => {

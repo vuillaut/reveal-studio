@@ -49,7 +49,7 @@ import {
 } from '../core/ops';
 import type { ShapeKind } from '../core/deck';
 import { serializeElement } from '../core/serialize';
-import { applyDeckStyles, clearDeckStyles, loadDeckStyles, setDeckCss } from './stage';
+import { applyDeckStyles, clearDeckStyles, loadDeckStyles, setDeckCenter, setDeckCss } from './stage';
 
 export type Panel = null | 'slide' | 'notes' | 'layers' | 'fragments';
 export type Dialog = null | 'settings' | 'style' | 'markdown' | 'export' | 'shortcuts' | 'layout';
@@ -93,7 +93,9 @@ export function doc(): Document {
 }
 
 function refreshCss() {
-  if (_editor) setDeckCss(getThemeCssText(_editor.doc), ui.customCss);
+  if (!_editor) return;
+  setDeckCss(getThemeCssText(_editor.doc), ui.customCss);
+  setDeckCenter(getConfig(_editor.doc).center);
 }
 
 /** Après une modification ou une annulation : sélection et slide courante restent valides. */
@@ -163,7 +165,15 @@ export function scheduleSave(delay = 800) {
   saveTimer = setTimeout(() => void saveNow(), delay);
 }
 
+/** Termine l'édition de texte en cours (fourni par le canevas) : le texte tapé entre dans le modèle. */
+let commitActiveEdit: (() => void) | null = null;
+
+export function setEditCommitter(fn: (() => void) | null) {
+  commitActiveEdit = fn;
+}
+
 export async function saveNow(): Promise<void> {
+  if (ui.editingId) commitActiveEdit?.();
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
   if (!_editor) return;

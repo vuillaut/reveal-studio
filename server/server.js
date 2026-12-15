@@ -100,7 +100,11 @@ export async function createServer({ decksDir, distDir, logger = false }) {
    * `refresh` réécrit les fichiers présents (à l'ouverture) ; sinon seuls les manquants sont copiés.
    */
   async function ensureLib(dir, refresh = true) {
-    const html = await fs.readFile(path.join(dir, 'index.html'), 'utf8').catch(() => '');
+    // Seuls les vrais <link> du <head> comptent : pas ceux d'un commentaire ou d'un script.
+    const file = await fs.readFile(path.join(dir, 'index.html'), 'utf8').catch(() => '');
+    const html = (/<head[\s>][\s\S]*?<\/head>/i.exec(file)?.[0] ?? '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, '');
     const links = (name) => new RegExp(`<link\\b[^>]*\\shref\\s*=\\s*["']?(\\./)?lib/${name.replace('.', '\\.')}["'\\s>]`, 'i').test(html);
     const studio = links('gui.css');
     let files;

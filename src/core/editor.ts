@@ -20,7 +20,9 @@ export class Editor {
   constructor(html: string) {
     this.doc = parseHtml(html);
     this.report = normalize(this.doc);
-    this.savedHtml = html;
+    // Le document normalisé sert de référence : ouvrir puis présenter ou exporter n'écrit rien.
+    // Le fichier n'est réécrit (normalisé) qu'à la première vraie modification.
+    this.savedHtml = this.html();
   }
 
   html(): string {

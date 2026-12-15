@@ -52,6 +52,9 @@ export const DEFAULT_CONFIG: RevealConfig = {
   backgroundTransition: 'fade',
 };
 
+/** Valeurs par défaut de reveal.js, pour un deck qui se configure lui-même. */
+export const REVEAL_DEFAULTS: RevealConfig = { ...DEFAULT_CONFIG, center: true, hash: false };
+
 export const TRANSITIONS = ['none', 'fade', 'slide', 'convex', 'concave', 'zoom'];
 export const TRANSITION_SPEEDS = ['default', 'fast', 'slow'];
 
@@ -597,15 +600,13 @@ export function setNotes(s: Element, text: string) {
 // ---------------------------------------------------------------- présentation
 
 export function getConfig(doc: Document): RevealConfig {
-  const el = doc.getElementById('reveal-config');
+  if (hasOwnConfig(doc)) return { ...REVEAL_DEFAULTS, ...inlineConfig(doc) };
   let parsed: Partial<RevealConfig> = {};
-  if (el) {
-    try {
-      parsed = JSON.parse(el.textContent || '{}');
-    } catch {
-      /* JSON invalide : signalé par normalize */
-    }
-  } else parsed = inlineConfig(doc);
+  try {
+    parsed = JSON.parse(doc.getElementById('reveal-config')!.textContent || '{}');
+  } catch {
+    /* JSON invalide : signalé par normalize */
+  }
   return { ...DEFAULT_CONFIG, ...parsed };
 }
 
@@ -632,9 +633,21 @@ export function ensureBlockStyles(doc: Document) {
   else doc.head.appendChild(link);
 }
 
-/** Le deck se configure lui-même (pas de #reveal-config) : les réglages ne s'appliqueraient pas. */
+/** Script qui appelle `Reveal.initialize` (hors fichiers externes). */
+function initScript(doc: Document): Element | undefined {
+  return [...doc.querySelectorAll('script:not([src])')].find((s) => /Reveal\.initialize\s*\(/.test(s.textContent || ''));
+}
+
+/**
+ * Le deck se configure lui-même : les réglages de l'éditeur ne s'appliqueraient pas.
+ * C'est le cas sans #reveal-config, et aussi quand un #reveal-config (ajouté par une version
+ * précédente de l'éditeur) n'est lu par personne : ni lib/gui-runtime.js, ni le script du deck.
+ */
 export function hasOwnConfig(doc: Document): boolean {
-  return !doc.getElementById('reveal-config');
+  if (!doc.getElementById('reveal-config')) return true;
+  if (doc.querySelector('script[src$="lib/gui-runtime.js"]')) return false;
+  const init = initScript(doc);
+  return !!init && !(init.textContent || '').includes('reveal-config');
 }
 
 /**
@@ -644,19 +657,22 @@ export function hasOwnConfig(doc: Document): boolean {
  */
 export function inlineConfig(doc: Document): Partial<RevealConfig> {
   const out: Record<string, unknown> = {};
-  for (const script of doc.querySelectorAll('script:not([src])')) {
+  const script = initScript(doc);
+  if (script) {
     const text = script.textContent || '';
     const call = /Reveal\.initialize\s*\(\s*\{/.exec(text);
-    if (!call) continue;
+    if (!call) return out;
     const body = topLevelText(text, call.index + call[0].length);
     const re = /(?:^|,)\s*(?:([A-Za-z]+)|'([A-Za-z]+)'|"([A-Za-z]+)")\s*:\s*(-?\d+(?:\.\d+)?|true|false|'[^'\n]*'|"[^"\n]*")\s*(?=,|$)/g;
     for (const m of body.matchAll(re)) {
       const key = m[1] || m[2] || m[3];
       if (!(key in DEFAULT_CONFIG) || key in out) continue;
       const raw = m[4];
-      out[key] = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+      const value = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+      // Une valeur d'un autre type que celle attendue (width: '100%') est ignorée.
+      const expected = typeof DEFAULT_CONFIG[key];
+      if (typeof value === expected || (key === 'slideNumber' && typeof value === 'string')) out[key] = value;
     }
-    break;
   }
   return out as Partial<RevealConfig>;
 }

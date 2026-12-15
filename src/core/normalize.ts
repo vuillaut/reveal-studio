@@ -4,8 +4,10 @@ import {
   allSlides,
   blockType,
   configJson,
+  BLOCKS_CSS_HREF,
   getConfig,
   isBlock,
+  isStudioDeck,
   newId,
   revealRoot,
   slidesRoot,
@@ -167,6 +169,10 @@ export function normalize(doc: Document): NormalizeReport {
   const report: NormalizeReport = { warnings: [] };
   ensureStructure(doc, report);
   const cfg = getConfig(doc);
+  // Les enveloppes n'existent que dans les decks écrits à la main ouverts par une version précédente.
+  // Un deck reveal-studio, ou un deck qui charge déjà gui-blocks.css, n'en a pas : un bloc pleine slide
+  // y a été placé par l'utilisateur et reste un bloc.
+  const legacy = !isStudioDeck(doc) && !doc.head.querySelector(`link[href$="${BLOCKS_CSS_HREF}"]`);
   const slideIds = new Set<string>();
   const blockIds = new Set<string>();
   for (const s of allSlides(doc)) {
@@ -179,7 +185,7 @@ export function normalize(doc: Document): NormalizeReport {
     for (const child of [...s.children]) if (isBlock(child)) normalizeBlock(child, blockIds, report);
     // Après la réparation des blocs : un bloc réparé qui a la forme de l'enveloppe est retiré dès ce
     // passage, et non au suivant (normalize reste idempotente).
-    unwrapAutoBlocks(s, cfg.width, cfg.height, report);
+    if (legacy) unwrapAutoBlocks(s, cfg.width, cfg.height, report);
   }
   report.warnings = [...new Set(report.warnings)];
   return report;

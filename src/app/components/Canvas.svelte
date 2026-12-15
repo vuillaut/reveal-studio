@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import {
     blockType,
     findBlock,
@@ -22,6 +22,7 @@
     insertImage,
     openLayoutPicker,
     run,
+    setEditCommitter,
     setFragmentMode,
     toggleFragment,
     ui,
@@ -129,7 +130,10 @@
     ui.editingId = `${FLOW}${index}`;
     await tick();
     const el = flowElement(ui.editingId);
-    if (!el) return;
+    const model = findSlide(doc(), ui.slideId)?.children[index];
+    if (!el || !model) return;
+    // La copie affichée porte la coloration du code : on édite le HTML du modèle, pas cette copie.
+    el.innerHTML = model.innerHTML;
     el.setAttribute('contenteditable', 'true');
     el.setAttribute('data-gui-flow-edit', '');
     el.focus();
@@ -396,6 +400,23 @@
     if (flow && ui.editingId !== `${FLOW}${flow.index}`) startFlowEdit(flow.index);
   }
 
+  // Sauvegarder (⌘S, Présenter, Exporter, Accueil) termine d'abord l'édition de texte en cours.
+  onMount(() => {
+    setEditCommitter(commitEdit);
+    wrap.addEventListener('click', onClick);
+  });
+  onDestroy(() => setEditCommitter(null));
+
+  function onInput() {
+    // Texte tapé mais pas encore dans le modèle : non enregistré (avertissement en quittant la page).
+    if (ui.editingId) ui.saveState = 'pending';
+  }
+
+  function onClick(e: MouseEvent) {
+    // Les liens de la slide ne s'ouvrent pas dans l'éditeur.
+    if (e.composedPath().some((el) => el instanceof HTMLAnchorElement)) e.preventDefault();
+  }
+
   function onDrop(e: DragEvent) {
     const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
@@ -432,6 +453,7 @@
   bind:clientHeight={wrapH}
   onpointerdown={onPointerDown}
   ondblclick={onDblClick}
+  oninput={onInput}
   ondragover={(e) => e.preventDefault()}
   ondrop={onDrop}
   onfocusout={onFocusOut}

@@ -13,6 +13,7 @@ import {
   getShape,
   getSlideSettings,
   getTheme,
+  hasOwnConfig,
   setCode,
   setConfig,
   setFragment,
@@ -49,6 +50,20 @@ function fresh() {
 const roundtrip = (doc: Document) => serialize(parseHtml(serialize(doc)));
 
 describe('serialize', () => {
+  it('n’ajoute pas d’espace entre des contenus qui se touchent', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section><h2>T</h2><p>p</p><span>A</span><span>B</span></section>' +
+        '<section>A<em>B</em></section><section><h2>T</h2>\n<p>p</p></section></div></div>',
+    );
+    const out = serialize(doc);
+    expect(out).toContain('<section><h2>T</h2><p>p</p><span>A</span><span>B</span></section>');
+    expect(out).toContain('<section>A<em>B</em></section>');
+    // Des blocs séparés par un retour à la ligne restent sur des lignes séparées.
+    expect(out).toContain('    <section>\n      <h2>T</h2>\n      <p>p</p>\n    </section>');
+    expect(out).toMatch(/<div class="reveal">\n/);
+    expect(serialize(parseHtml(out))).toBe(out);
+  });
+
   it('est stable : serialize(parse(f)) = f', () => {
     const html = newDeckHtml('Démo');
     expect(serialize(parseHtml(html))).toBe(html);
@@ -181,6 +196,37 @@ describe('normalize', () => {
     );
     const cfg = getConfig(doc);
     expect([cfg.width, cfg.height, cfg.transition, cfg.margin]).toEqual([1280, 720, DEFAULT_CONFIG.transition, 0.04]);
+  });
+
+  it('ignore les tailles en pourcentage et prend les valeurs par défaut de reveal.js', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section></section></div></div>' +
+        "<script>Reveal.initialize({ width: '100%', height: '100%' });</script>",
+    );
+    const cfg = getConfig(doc);
+    expect([cfg.width, cfg.height, cfg.center]).toEqual([960, 700, true]);
+  });
+
+  it('ignore un #reveal-config que le deck ne lit pas', () => {
+    const head = '<head><script type="application/json" id="reveal-config">{"width":960,"height":700}</script></head>';
+    const body = '<div class="reveal"><div class="slides"><section></section></div></div>';
+    const orphan = parseHtml(head + body + '<script>Reveal.initialize({ width: 1280, height: 720 });</script>');
+    expect(hasOwnConfig(orphan)).toBe(true);
+    expect(getConfig(orphan).width).toBe(1280);
+    const reads = parseHtml(
+      head + body + "<script>Reveal.initialize(JSON.parse(document.getElementById('reveal-config').textContent));</script>",
+    );
+    expect(hasOwnConfig(reads)).toBe(false);
+    expect(hasOwnConfig(parseHtml(newDeckHtml('x')))).toBe(false);
+  });
+
+  it('garde les blocs pleine slide d’un deck reveal-studio', () => {
+    const doc = parseHtml(newDeckHtml('x'));
+    const { width, height } = getConfig(doc);
+    allSlides(doc)[0].innerHTML =
+      `<div class="sl-block" data-block-id="b-1" data-block-type="html" style="left: 0px; top: 0px; width: ${width}px; height: ${height}px"><div class="sl-block-content"><p>a</p></div></div>`;
+    normalize(doc);
+    expect(getBlocks(allSlides(doc)[0])).toHaveLength(1);
   });
 
   it('crée une slide si le deck n’en a pas', () => {
@@ -356,6 +402,13 @@ describe('Editor', () => {
     expect(ed.exec(() => {})).toBe(false);
     expect(ed.html()).toBe(before);
     expect(ed.canUndo).toBe(false);
+  });
+
+  it('n’est pas à enregistrer juste après l’ouverture, même si la normalisation a changé le fichier', () => {
+    const html = '<div class="reveal"><div class="slides"><section><p>a</p></section></div></div>';
+    const ed = new Editor(html);
+    expect(ed.html()).not.toBe(html);
+    expect(ed.dirty).toBe(false);
   });
 
   it('annule et rétablit', () => {
