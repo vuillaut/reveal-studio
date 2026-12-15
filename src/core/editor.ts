@@ -1,5 +1,6 @@
 // Détenteur du DOM du deck : commandes, annuler/rétablir, notification des changements (SPEC §12.4).
 
+import { ensureBlockStyles } from './deck';
 import { normalize, type NormalizeReport } from './normalize';
 import { parseHtml, serialize } from './serialize';
 
@@ -46,6 +47,7 @@ export class Editor {
   exec(fn: (doc: Document) => void, mergeKey?: string): boolean {
     const before = this.html();
     fn(this.doc);
+    ensureBlockStyles(this.doc);
     const after = this.html();
     if (before === after) return false;
     const now = Date.now();

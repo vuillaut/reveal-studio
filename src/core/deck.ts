@@ -599,12 +599,63 @@ export function setNotes(s: Element, text: string) {
 export function getConfig(doc: Document): RevealConfig {
   const el = doc.getElementById('reveal-config');
   let parsed: Partial<RevealConfig> = {};
-  try {
-    parsed = JSON.parse(el?.textContent || '{}');
-  } catch {
-    /* JSON invalide : signalé par normalize */
-  }
+  if (el) {
+    try {
+      parsed = JSON.parse(el.textContent || '{}');
+    } catch {
+      /* JSON invalide : signalé par normalize */
+    }
+  } else parsed = inlineConfig(doc);
   return { ...DEFAULT_CONFIG, ...parsed };
+}
+
+/** Deck créé par reveal-studio : il charge lib/gui.css, qui donne leur sens aux blocs et au thème #gui-theme. */
+export function isStudioDeck(doc: Document): boolean {
+  return !!doc.head.querySelector('link[href$="lib/gui.css"]');
+}
+
+export const BLOCKS_CSS_HREF = 'lib/gui-blocks.css';
+
+/**
+ * Un deck écrit à la main qui reçoit des blocs doit savoir les placer : on lui ajoute
+ * lib/gui-blocks.css (géométrie seule, sans thème), après ses propres feuilles.
+ */
+export function ensureBlockStyles(doc: Document) {
+  if (isStudioDeck(doc) || !doc.querySelector('.slides .sl-block')) return;
+  if (doc.head.querySelector(`link[href="${BLOCKS_CSS_HREF}"]`)) return;
+  const link = doc.createElement('link');
+  link.setAttribute('rel', 'stylesheet');
+  link.setAttribute('href', BLOCKS_CSS_HREF);
+  const links = doc.head.querySelectorAll('link[rel~="stylesheet"], style');
+  const last = links[links.length - 1];
+  if (last) last.after(link);
+  else doc.head.appendChild(link);
+}
+
+/** Le deck se configure lui-même (pas de #reveal-config) : les réglages ne s'appliqueraient pas. */
+export function hasOwnConfig(doc: Document): boolean {
+  return !doc.getElementById('reveal-config');
+}
+
+/**
+ * Réglages littéraux d'un appel `Reveal.initialize({...})` écrit à la main
+ * (`width: 1280`, `center: false`, `transition: 'fade'`…). Les valeurs calculées sont ignorées.
+ */
+export function inlineConfig(doc: Document): Partial<RevealConfig> {
+  const script = [...doc.querySelectorAll('script:not([src])')].find((s) =>
+    /Reveal\.initialize\s*\(/.test(s.textContent || ''),
+  );
+  const out: Record<string, unknown> = {};
+  if (!script) return out;
+  const text = script.textContent || '';
+  const re = /(?:^|[\s{,])([A-Za-z]+)\s*:\s*(-?\d+(?:\.\d+)?|true|false|'[^'\n]*'|"[^"\n]*")\s*(?=[,}\n])/g;
+  for (const m of text.matchAll(re)) {
+    const key = m[1];
+    if (!(key in DEFAULT_CONFIG) || key in out) continue;
+    const raw = m[2];
+    out[key] = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+  }
+  return out as Partial<RevealConfig>;
 }
 
 export function configJson(cfg: object): string {
@@ -661,8 +712,9 @@ export function getTheme(doc: Document): ThemeVars {
   return el ? parseThemeCss(el.textContent || '') : { ...DEFAULT_THEME };
 }
 
+/** CSS du thème reveal-studio ; vide pour un deck qui a son propre thème. */
 export function getThemeCssText(doc: Document): string {
-  return doc.getElementById('gui-theme')?.textContent || themeCss(DEFAULT_THEME);
+  return doc.getElementById('gui-theme')?.textContent || '';
 }
 
 export function setTheme(doc: Document, patch: Partial<ThemeVars>, presets?: { colors?: string; fonts?: string }) {

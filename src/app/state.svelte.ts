@@ -49,7 +49,7 @@ import {
 } from '../core/ops';
 import type { ShapeKind } from '../core/deck';
 import { serializeElement } from '../core/serialize';
-import { setDeckCss } from './stage';
+import { clearDeckStyles, loadDeckStyles, setDeckCss } from './stage';
 
 export type Panel = null | 'slide' | 'notes' | 'layers' | 'fragments';
 export type Dialog = null | 'settings' | 'style' | 'markdown' | 'export' | 'shortcuts' | 'layout';
@@ -105,7 +105,7 @@ function reconcile() {
     const b = findBlock(d, id);
     return b && parentSlide(b) === s;
   });
-  if (ui.editingId && !findBlock(d, ui.editingId)) ui.editingId = null;
+  if (ui.editingId && !ui.editingId.startsWith('flow:') && !findBlock(d, ui.editingId)) ui.editingId = null;
 }
 
 export async function openDeck(id: string) {
@@ -117,8 +117,13 @@ export async function openDeck(id: string) {
   ui.slideId = slideId(allSlides(_editor.doc)[0]);
   ui.selection = [];
   ui.editingId = null;
+  ui.arrange = false;
+  ui.fragmentMode = false;
+  ui.panel = null;
+  ui.dialog = null;
   ui.warnings = _editor.report.warnings;
   ui.saveState = 'saved';
+  await loadDeckStyles(_editor.doc);
   refreshCss();
   unsub = _editor.subscribe(() => {
     reconcile();
@@ -126,8 +131,7 @@ export async function openDeck(id: string) {
     ui.version++;
     scheduleSave();
   });
-  // La normalisation a pu compléter le fichier : on l'enregistre.
-  if (_editor.html() !== data.html) scheduleSave();
+  // Ouvrir un deck ne l'écrit pas : le fichier n'est réécrit qu'après une vraie modification.
   ui.version++;
 }
 
@@ -136,6 +140,7 @@ export function closeDeck() {
   unsub = null;
   _editor = null;
   ui.deckId = '';
+  clearDeckStyles();
 }
 
 // ---------------------------------------------------------------- sauvegarde

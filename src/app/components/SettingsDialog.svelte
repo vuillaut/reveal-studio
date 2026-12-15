@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getConfig, getMeta, getTitle, setConfig, setMeta, setTitle, type RevealConfig } from '../../core/deck';
+  import { getConfig, getMeta, getTitle, hasOwnConfig, setConfig, setMeta, setTitle, type RevealConfig } from '../../core/deck';
   import { doc, run, ui } from '../state.svelte';
   import { checked, num, val } from './fields';
   import Modal from './Modal.svelte';
@@ -17,6 +17,8 @@
     { label: '1080 × 1080 (carré)', w: 1080, h: 1080 },
     { label: '720 × 1280 (portrait)', w: 720, h: 1280 },
   ];
+  // Deck écrit à la main : il appelle lui-même Reveal.initialize, ces réglages n'auraient aucun effet.
+  const own = $derived.by(() => (ui.version, hasOwnConfig(doc())));
   const sizeKey = $derived(SIZES.findIndex((s) => s.w === cfg.width && s.h === cfg.height));
 
   const setCfg = (p: Partial<RevealConfig>, key?: string) => run((d) => setConfig(d, p), key);
@@ -36,6 +38,13 @@
     <input id="desc" value={description} oninput={(e) => run((d) => setMeta(d, 'description', val(e)), 'desc')} />
   </div>
 
+  {#if own}
+    <p class="muted note">
+      Ce deck se configure lui-même (appel à <code>Reveal.initialize</code> dans son HTML) : taille, navigation et
+      transitions se règlent dans ce fichier. Valeurs lues : {cfg.width} × {cfg.height}.
+    </p>
+  {/if}
+  <fieldset class="cfg" disabled={own}>
   <div class="section-title">Taille des slides</div>
   <div class="field">
     <label for="sz">Format</label>
@@ -72,9 +81,19 @@
     <label for="as">Auto-slide (s)</label>
     <input id="as" type="number" min="0" step="0.5" value={cfg.autoSlide ? cfg.autoSlide / 1000 : ''} placeholder="désactivé" oninput={(e) => setCfg({ autoSlide: Math.round((num(e) || 0) * 1000) }, 'autoslide')} />
   </div>
+  </fieldset>
 </Modal>
 
 <style>
+  .cfg {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+  }
+  .cfg:disabled {
+    opacity: 0.5;
+  }
   .check {
     display: flex;
     align-items: center;

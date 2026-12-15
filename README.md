@@ -53,6 +53,7 @@ decks/my-deck/
 MVP. Known limits:
 
 - PDF export goes through the browser's print dialog; server-side headless PDF is planned.
+- Hand-written decks (their own theme and `Reveal.initialize` call) open as they are: the canvas uses their stylesheets, but not their scripts, so effects drawn by JavaScript (rough.js annotations, figure numbering, footers) don't show in the editor. Their settings and style are edited in their own files.
 - The editor does not yet notice when `index.html` is changed outside of it while open; reload the page.
 - Undo history is lost on page reload.
 - Rotation is set with a numeric field, there is no rotation handle.

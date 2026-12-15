@@ -84,18 +84,33 @@ describe('normalize', () => {
     expect(serialize(doc)).toBe(once);
   });
 
-  it('range le contenu libre dans un bloc HTML et complète les blocs', () => {
+  it('laisse le contenu libre en place et complète les blocs', () => {
     const doc = parseHtml('<div class="reveal"><div class="slides"><section><h1>Libre</h1><div class="sl-block" data-block-type="text"><p>x</p></div></section></div></div>');
-    const rep = normalize(doc);
+    normalize(doc);
     const s = allSlides(doc)[0];
+    expect(s.firstElementChild?.localName).toBe('h1');
     const blocks = getBlocks(s);
-    expect(blocks).toHaveLength(2);
-    expect(blocks[0].getAttribute('data-block-type')).toBe('html');
-    expect(blocks[0].querySelector('.sl-block-content > h1')).not.toBeNull();
-    expect(blocks[1].querySelector('.sl-block-content > p')).not.toBeNull();
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].querySelector('.sl-block-content > p')).not.toBeNull();
     expect(slideId(s)).toMatch(/^s-/);
     expect(blocks.every((b) => b.getAttribute('data-block-id'))).toBe(true);
-    expect(rep.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('retire le bloc HTML pleine slide ajouté par les versions précédentes', () => {
+    const doc = parseHtml(
+      '<head><script type="application/json" id="reveal-config">{"width":1280,"height":720}</script></head>' +
+        '<div class="reveal"><div class="slides"><section>' +
+        '<div class="sl-block" data-block-id="b-1" data-block-type="html" style="left: 0px; top: 0px; width: 1280px; height: 720px"><div class="sl-block-content"><h2>T</h2><div class="cols">c</div></div></div>' +
+        '<aside class="notes">n</aside></section><section>' +
+        '<div class="sl-block" data-block-id="b-2" data-block-type="html" style="left: 10px; top: 0px; width: 1280px; height: 720px"><div class="sl-block-content"><p>gardé</p></div></div>' +
+        '</section></div></div>',
+    );
+    const rep = normalize(doc);
+    const [s1, s2] = allSlides(doc);
+    expect([...s1.children].map((c) => c.localName)).toEqual(['h2', 'div', 'aside']);
+    expect(getBlocks(s1)).toHaveLength(0);
+    expect(getBlocks(s2)).toHaveLength(1);
+    expect(rep.warnings.length).toBe(1);
   });
 
   it('génère de nouveaux ids pour les doublons', () => {
@@ -107,11 +122,23 @@ describe('normalize', () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it('ajoute config et thème absents', () => {
+  it('n’ajoute ni config ni thème à un deck écrit à la main', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section><p>a</p></section></div></div>' +
+        "<script>Reveal.initialize({\n  width: 1280, height: 720, margin: 0.04,\n  center: false, transition: 'fade',\n  slideNumber: s => 1,\n});</script>",
+    );
+    normalize(doc);
+    expect(doc.getElementById('reveal-config')).toBeNull();
+    expect(doc.getElementById('gui-theme')).toBeNull();
+    const cfg = getConfig(doc);
+    expect([cfg.width, cfg.height, cfg.margin, cfg.center, cfg.transition]).toEqual([1280, 720, 0.04, false, 'fade']);
+    expect(cfg.slideNumber).toBe(false);
+  });
+
+  it('crée une slide si le deck n’en a pas', () => {
     const doc = parseHtml('<p>rien</p>');
     normalize(doc);
     expect(getConfig(doc).width).toBe(960);
-    expect(doc.getElementById('gui-theme')).not.toBeNull();
     expect(allSlides(doc)).toHaveLength(1);
   });
 });
@@ -254,6 +281,23 @@ describe('markdown', () => {
 });
 
 describe('Editor', () => {
+  it('lie gui-blocks.css au premier bloc ajouté dans un deck écrit à la main, et l’annule avec lui', () => {
+    const ed = new Editor(
+      '<!doctype html><html><head><link rel="stylesheet" href="theme/a.css"><style>p{}</style><title>t</title></head>' +
+        '<body><div class="reveal"><div class="slides"><section><h2>T</h2></section></div></div></body></html>',
+    );
+    const before = ed.html();
+    ed.exec((doc) => allSlides(doc)[0].appendChild(createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '<p>a</p>')));
+    const links = [...ed.doc.head.querySelectorAll('link, style')].map((l) => l.getAttribute('href') ?? 'style');
+    expect(links).toEqual(['theme/a.css', 'style', 'lib/gui-blocks.css']);
+    ed.undo();
+    expect(ed.html()).toBe(before);
+    // Un deck reveal-studio a déjà gui.css.
+    const studio = new Editor(newDeckHtml('x'));
+    studio.exec((doc) => allSlides(doc)[0].appendChild(createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '<p>a</p>')));
+    expect(studio.doc.head.querySelector('link[href="lib/gui-blocks.css"]')).toBeNull();
+  });
+
   it('annule et rétablit', () => {
     const ed = new Editor(newDeckHtml('x'));
     const before = ed.html();

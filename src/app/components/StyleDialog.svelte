@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { getConfig, getPresets, getTheme, setConfig, setTheme, TRANSITIONS, TRANSITION_SPEEDS } from '../../core/deck';
+  import { getConfig, getPresets, getTheme, isStudioDeck, setConfig, setTheme, TRANSITIONS, TRANSITION_SPEEDS } from '../../core/deck';
   import { COLOR_PRESETS, FONT_PRESETS, type ThemeVars } from '../../core/theme';
   import { doc, run, saveCustomCss, toast, ui } from '../state.svelte';
   import { toHex, val } from './fields';
   import Modal from './Modal.svelte';
 
+  // Un deck écrit à la main ne charge ni gui.css, ni #reveal-config, ni custom.css : rien ici ne l'atteindrait.
+  const studio = $derived.by(() => (ui.version, isStudioDeck(doc())));
   const theme = $derived.by(() => (ui.version, getTheme(doc())));
   const presets = $derived.by(() => (ui.version, getPresets(doc())));
   const cfg = $derived.by(() => (ui.version, getConfig(doc())));
@@ -27,6 +29,12 @@
 </script>
 
 <Modal title="Style" width={620} onclose={() => (ui.dialog = null)}>
+  {#if !studio}
+    <p class="muted">
+      Ce deck a son propre thème (les feuilles de style de son <code>&lt;head&gt;</code>) : couleurs, polices,
+      transitions et CSS se modifient dans ces fichiers. L'éditeur les affiche tels quels.
+    </p>
+  {:else}
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'theme'} class:active={tab === 'theme'} onclick={() => (tab = 'theme')}>Couleurs et polices</button>
     <button role="tab" aria-selected={tab === 'transitions'} class:active={tab === 'transitions'} onclick={() => (tab = 'transitions')}>Transitions</button>
@@ -97,6 +105,7 @@
     <div class="row end">
       <button class="primary" disabled={css === ui.customCss} onclick={applyCss}>Appliquer</button>
     </div>
+  {/if}
   {/if}
 </Modal>
 

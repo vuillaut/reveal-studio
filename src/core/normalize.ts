@@ -4,7 +4,6 @@ import {
   allSlides,
   blockType,
   configJson,
-  DEFAULT_CONFIG,
   getConfig,
   isBlock,
   newId,
@@ -12,7 +11,6 @@ import {
   slidesRoot,
 } from './deck';
 import { parseStyle, setStyleAttr } from './style';
-import { DEFAULT_THEME, themeCss } from './theme';
 
 export interface NormalizeReport {
   warnings: string[];
@@ -39,26 +37,16 @@ function ensureStructure(doc: Document, report: NormalizeReport) {
     reveal.appendChild(slides);
     report.warnings.push('Élément <div class="slides"> absent : ajouté.');
   }
+  // Un deck écrit à la main garde sa propre configuration (Reveal.initialize) et son thème :
+  // on n'ajoute ni #reveal-config ni #gui-theme, que ce deck ne lirait pas.
   const cfg = doc.getElementById('reveal-config');
-  if (!cfg) {
-    const el = doc.createElement('script');
-    el.setAttribute('type', 'application/json');
-    el.id = 'reveal-config';
-    el.textContent = configJson(DEFAULT_CONFIG);
-    doc.head.appendChild(el);
-  } else {
+  if (cfg) {
     try {
       const parsed = JSON.parse(cfg.textContent || '{}');
       cfg.textContent = configJson(parsed);
     } catch {
       report.warnings.push('La configuration reveal.js (#reveal-config) n’est pas du JSON valide.');
     }
-  }
-  if (!doc.getElementById('gui-theme')) {
-    const st = doc.createElement('style');
-    st.id = 'gui-theme';
-    st.textContent = themeCss(DEFAULT_THEME);
-    doc.head.appendChild(st);
   }
   if (!allSlides(doc).length) {
     const s = doc.createElement('section');
@@ -151,6 +139,28 @@ function normalizeBlock(block: Element, seen: Set<string>, report: NormalizeRepo
   if (cs !== null) setStyleAttr(c, parseStyle(cs));
 }
 
+/**
+ * Les versions précédentes rangeaient le contenu libre d'une slide dans un bloc HTML brut
+ * couvrant toute la slide. Ce bloc casse la mise en page des decks écrits à la main
+ * (marges du thème ignorées, sélecteurs `section > …` qui ne correspondent plus) :
+ * on le retire et on remet son contenu dans la section.
+ */
+function unwrapAutoBlocks(section: Element, width: number, height: number, report: NormalizeReport) {
+  for (const block of [...section.children]) {
+    if (!isBlock(block) || block.getAttribute('data-block-type') !== 'html') continue;
+    const names = [...block.attributes].map((a) => a.name).sort().join(' ');
+    if (names !== 'class data-block-id data-block-type style' || block.className !== 'sl-block') continue;
+    const st = parseStyle(block.getAttribute('style'));
+    const frame = [...st.entries()].map(([k, v]) => `${k}:${v}`).join(';');
+    if (frame !== `left:0px;top:0px;width:${width}px;height:${height}px`) continue;
+    const kids = [...block.children];
+    const content = kids[0];
+    if (kids.length !== 1 || !content.classList.contains('sl-block-content') || content.attributes.length !== 1) continue;
+    block.replaceWith(...content.childNodes);
+    report.warnings.push('Bloc HTML ajouté par une version précédente de l’éditeur retiré : la slide retrouve sa mise en page.');
+  }
+}
+
 export function normalize(doc: Document): NormalizeReport {
   const report: NormalizeReport = { warnings: [] };
   ensureStructure(doc, report);
@@ -164,8 +174,9 @@ export function normalize(doc: Document): NormalizeReport {
       s.setAttribute('data-slide-id', id);
     }
     slideIds.add(id);
-    wrapLooseContent(s, cfg.width, cfg.height, report);
+    unwrapAutoBlocks(s, cfg.width, cfg.height, report);
     for (const child of [...s.children]) if (isBlock(child)) normalizeBlock(child, blockIds, report);
   }
+  report.warnings = [...new Set(report.warnings)];
   return report;
 }

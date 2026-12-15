@@ -195,7 +195,7 @@
       {#if ui.arrange}<Arrange />{/if}
       {#if ui.warnings.length}
         <div class="warnings" role="status">
-          <strong>Le fichier a été complété à l'ouverture :</strong>
+          <strong>À l'ouverture (rien n'est écrit avant votre première modification) :</strong>
           <ul>{#each [...new Set(ui.warnings)] as w}<li>{w}</li>{/each}</ul>
           <button class="outline" onclick={() => (ui.warnings = [])}>OK</button>
         </div>
