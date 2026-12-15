@@ -52,6 +52,9 @@ export const DEFAULT_CONFIG: RevealConfig = {
   backgroundTransition: 'fade',
 };
 
+/** Valeurs par défaut de reveal.js, pour un deck qui se configure lui-même. */
+export const REVEAL_DEFAULTS: RevealConfig = { ...DEFAULT_CONFIG, center: true, hash: false };
+
 export const TRANSITIONS = ['none', 'fade', 'slide', 'convex', 'concave', 'zoom'];
 export const TRANSITION_SPEEDS = ['default', 'fast', 'slow'];
 
@@ -597,14 +600,121 @@ export function setNotes(s: Element, text: string) {
 // ---------------------------------------------------------------- présentation
 
 export function getConfig(doc: Document): RevealConfig {
-  const el = doc.getElementById('reveal-config');
+  if (hasOwnConfig(doc)) return { ...REVEAL_DEFAULTS, ...inlineConfig(doc) };
   let parsed: Partial<RevealConfig> = {};
   try {
-    parsed = JSON.parse(el?.textContent || '{}');
+    parsed = JSON.parse(doc.getElementById('reveal-config')!.textContent || '{}');
   } catch {
     /* JSON invalide : signalé par normalize */
   }
   return { ...DEFAULT_CONFIG, ...parsed };
+}
+
+/** Deck créé par reveal-studio : il charge lib/gui.css, qui donne leur sens aux blocs et au thème #gui-theme. */
+export function isStudioDeck(doc: Document): boolean {
+  return !!doc.head.querySelector('link[href="lib/gui.css"], link[href="./lib/gui.css"]');
+}
+
+export const BLOCKS_CSS_HREF = 'lib/gui-blocks.css';
+
+/**
+ * Un deck écrit à la main qui reçoit des blocs doit savoir les placer : on lui ajoute
+ * lib/gui-blocks.css (géométrie seule, sans thème), après ses propres feuilles.
+ */
+export function ensureBlockStyles(doc: Document) {
+  if (isStudioDeck(doc) || !doc.querySelector('.slides .sl-block')) return;
+  if (doc.head.querySelector(`link[href="${BLOCKS_CSS_HREF}"], link[href="./${BLOCKS_CSS_HREF}"]`)) return;
+  const link = doc.createElement('link');
+  link.setAttribute('rel', 'stylesheet');
+  link.setAttribute('href', BLOCKS_CSS_HREF);
+  const links = doc.head.querySelectorAll('link[rel~="stylesheet"], style');
+  const last = links[links.length - 1];
+  if (last) last.after(link);
+  else doc.head.appendChild(link);
+}
+
+/** Script qui appelle `Reveal.initialize` (hors fichiers externes). */
+function initScript(doc: Document): Element | undefined {
+  return [...doc.querySelectorAll('script:not([src])')].find((s) => /Reveal\.initialize\s*\(/.test(s.textContent || ''));
+}
+
+/**
+ * Le deck se configure lui-même : les réglages de l'éditeur ne s'appliqueraient pas.
+ * C'est le cas sans #reveal-config, et aussi quand un #reveal-config (ajouté par une version
+ * précédente de l'éditeur) n'est lu par personne : ni lib/gui-runtime.js, ni le script du deck.
+ */
+export function hasOwnConfig(doc: Document): boolean {
+  if (!doc.getElementById('reveal-config')) return true;
+  if (doc.querySelector('script[src$="lib/gui-runtime.js"]')) return false;
+  const init = initScript(doc);
+  return !!init && !(init.textContent || '').includes('reveal-config');
+}
+
+/**
+ * Réglages littéraux de l'objet passé à `Reveal.initialize({...})` dans un deck écrit à la main
+ * (`width: 1280`, `center: false`, `transition: 'fade'`…). Seules les propriétés de premier niveau
+ * de cet objet comptent ; les valeurs calculées et les objets imbriqués sont ignorés.
+ */
+export function inlineConfig(doc: Document): Partial<RevealConfig> {
+  const out: Record<string, unknown> = {};
+  const script = initScript(doc);
+  if (script) {
+    const text = script.textContent || '';
+    const call = /Reveal\.initialize\s*\(\s*\{/.exec(text);
+    if (!call) return out;
+    const body = topLevelText(text, call.index + call[0].length);
+    const re = /(?:^|,)\s*(?:([A-Za-z]+)|'([A-Za-z]+)'|"([A-Za-z]+)")\s*:\s*(-?\d+(?:\.\d+)?|true|false|'[^'\n]*'|"[^"\n]*")\s*(?=,|$)/g;
+    for (const m of body.matchAll(re)) {
+      const key = m[1] || m[2] || m[3];
+      if (!(key in DEFAULT_CONFIG) || key in out) continue;
+      const raw = m[4];
+      const value = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+      // Une valeur d'un autre type que celle attendue (width: '100%') est ignorée.
+      const expected = typeof DEFAULT_CONFIG[key];
+      if (typeof value === expected || (key === 'slideNumber' && typeof value === 'string')) out[key] = value;
+    }
+  }
+  return out as Partial<RevealConfig>;
+}
+
+/**
+ * Texte d'un littéral objet JS qui commence juste après `{` en `from`, réduit à son premier niveau :
+ * commentaires retirés, contenu des accolades, crochets et parenthèses imbriqués remplacé par `_`.
+ */
+function topLevelText(src: string, from: number): string {
+  let out = '';
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      const e = src.indexOf('*/', i + 2);
+      i = e < 0 ? src.length : e + 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
+      if (depth === 0) out += src.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (c === '{' || c === '[' || c === '(') {
+      if (depth === 0) out += '_';
+      depth++;
+      continue;
+    }
+    if (c === '}' || c === ']' || c === ')') {
+      if (depth === 0) break;
+      depth--;
+      continue;
+    }
+    if (depth === 0) out += c;
+  }
+  return out;
 }
 
 export function configJson(cfg: object): string {
@@ -661,8 +771,9 @@ export function getTheme(doc: Document): ThemeVars {
   return el ? parseThemeCss(el.textContent || '') : { ...DEFAULT_THEME };
 }
 
+/** CSS du thème reveal-studio ; vide pour un deck qui a son propre thème. */
 export function getThemeCssText(doc: Document): string {
-  return doc.getElementById('gui-theme')?.textContent || themeCss(DEFAULT_THEME);
+  return doc.getElementById('gui-theme')?.textContent || '';
 }
 
 export function setTheme(doc: Document, patch: Partial<ThemeVars>, presets?: { colors?: string; fonts?: string }) {

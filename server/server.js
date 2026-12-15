@@ -94,12 +94,30 @@ export async function createServer({ decksDir, distDir, logger = false }) {
     return path.join(decksDir, id);
   };
 
-  async function ensureLib(dir) {
-    for (const [src, rel] of libFiles()) {
+  /**
+   * Copie dans le deck les fichiers de lib/ qu'il charge. Un deck reveal-studio (lib/gui.css) reçoit tout ;
+   * un deck écrit à la main ne reçoit que lib/gui-blocks.css, et seulement s'il le charge.
+   * `refresh` réécrit les fichiers présents (à l'ouverture) ; sinon seuls les manquants sont copiés.
+   */
+  async function ensureLib(dir, refresh = true) {
+    // Seuls les vrais <link> du <head> comptent : pas ceux d'un commentaire ou d'un script.
+    const file = await fs.readFile(path.join(dir, 'index.html'), 'utf8').catch(() => '');
+    const html = (/<head[\s>][\s\S]*?<\/head>/i.exec(file)?.[0] ?? '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    const links = (name) => new RegExp(`<link\\b[^>]*\\shref\\s*=\\s*["']?(\\./)?lib/${name.replace('.', '\\.')}["'\\s>]`, 'i').test(html);
+    const studio = links('gui.css');
+    let files;
+    if (studio) files = libFiles();
+    else if (links('gui-blocks.css')) files = [[path.join(ROOT, 'deck-assets/gui-blocks.css'), 'lib/gui-blocks.css']];
+    else return;
+    for (const [src, rel] of files) {
       const dest = path.join(dir, rel);
+      if (!refresh && existsSync(dest)) continue;
       await fs.mkdir(path.dirname(dest), { recursive: true });
       await fs.copyFile(src, dest);
     }
+    if (!studio) return;
     const css = path.join(dir, 'custom.css');
     if (!existsSync(css)) await fs.writeFile(css, '/* Vos styles personnalisés */\n');
     await fs.mkdir(path.join(dir, 'media'), { recursive: true });
@@ -132,8 +150,8 @@ export async function createServer({ decksDir, distDir, logger = false }) {
     for (let i = 2; existsSync(path.join(decksDir, id)); i++) id = `${base}-${i}`;
     const dir = deckDir(id);
     await fs.mkdir(dir, { recursive: true });
-    await ensureLib(dir);
     await writeAtomic(path.join(dir, 'index.html'), html);
+    await ensureLib(dir);
     return { id };
   });
 
@@ -154,6 +172,7 @@ export async function createServer({ decksDir, distDir, logger = false }) {
     if (!existsSync(dir)) return reply.code(404).send({ error: 'Deck introuvable' });
     if (typeof req.body !== 'string') return reply.code(400).send({ error: 'HTML attendu' });
     await writeAtomic(path.join(dir, 'index.html'), req.body);
+    await ensureLib(dir, false);
     return { ok: true };
   });
 

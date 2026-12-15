@@ -1,5 +1,6 @@
 // Détenteur du DOM du deck : commandes, annuler/rétablir, notification des changements (SPEC §12.4).
 
+import { ensureBlockStyles } from './deck';
 import { normalize, type NormalizeReport } from './normalize';
 import { parseHtml, serialize } from './serialize';
 
@@ -19,7 +20,9 @@ export class Editor {
   constructor(html: string) {
     this.doc = parseHtml(html);
     this.report = normalize(this.doc);
-    this.savedHtml = html;
+    // Le document normalisé sert de référence : ouvrir puis présenter ou exporter n'écrit rien.
+    // Le fichier n'est réécrit (normalisé) qu'à la première vraie modification.
+    this.savedHtml = this.html();
   }
 
   html(): string {
@@ -46,8 +49,9 @@ export class Editor {
   exec(fn: (doc: Document) => void, mergeKey?: string): boolean {
     const before = this.html();
     fn(this.doc);
-    const after = this.html();
-    if (before === after) return false;
+    if (this.html() === before) return false;
+    // Dans la même étape d'annulation que la modification qui l'a rendu nécessaire.
+    ensureBlockStyles(this.doc);
     const now = Date.now();
     const merge = mergeKey && mergeKey === this.lastMergeKey && now - this.lastMergeAt < 1500;
     if (!merge) this.past.push(before);

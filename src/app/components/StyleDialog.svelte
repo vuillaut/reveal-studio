@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { getConfig, getPresets, getTheme, setConfig, setTheme, TRANSITIONS, TRANSITION_SPEEDS } from '../../core/deck';
+  import { getConfig, getPresets, getTheme, hasOwnConfig, isStudioDeck, setConfig, setTheme, TRANSITIONS, TRANSITION_SPEEDS } from '../../core/deck';
   import { COLOR_PRESETS, FONT_PRESETS, type ThemeVars } from '../../core/theme';
   import { doc, run, saveCustomCss, toast, ui } from '../state.svelte';
   import { toHex, val } from './fields';
   import Modal from './Modal.svelte';
 
+  // Un deck écrit à la main ne charge ni gui.css, ni #reveal-config, ni custom.css : rien ici ne l'atteindrait.
+  const studio = $derived.by(() => (ui.version, isStudioDeck(doc())));
   const theme = $derived.by(() => (ui.version, getTheme(doc())));
   const presets = $derived.by(() => (ui.version, getPresets(doc())));
   const cfg = $derived.by(() => (ui.version, getConfig(doc())));
+  // Deck qui se configure lui-même (Reveal.initialize) : ses transitions se règlent dans son script.
+  const ownConfig = $derived.by(() => (ui.version, hasOwnConfig(doc())));
 
   let tab = $state<'theme' | 'transitions' | 'css'>('theme');
   let css = $state(ui.customCss);
@@ -27,6 +31,12 @@
 </script>
 
 <Modal title="Style" width={620} onclose={() => (ui.dialog = null)}>
+  {#if !studio}
+    <p class="muted">
+      Ce deck a son propre thème (les feuilles de style de son <code>&lt;head&gt;</code>) : couleurs, polices,
+      transitions et CSS se modifient dans ces fichiers. L'éditeur les affiche tels quels.
+    </p>
+  {:else}
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'theme'} class:active={tab === 'theme'} onclick={() => (tab = 'theme')}>Couleurs et polices</button>
     <button role="tab" aria-selected={tab === 'transitions'} class:active={tab === 'transitions'} onclick={() => (tab = 'transitions')}>Transitions</button>
@@ -72,6 +82,10 @@
       {/each}
     </div>
   {:else if tab === 'transitions'}
+    {#if ownConfig}
+      <p class="muted">Ce deck se configure lui-même (appel <code>Reveal.initialize</code>) : ses transitions se règlent dans ce script.</p>
+    {/if}
+    <fieldset class="cfg" disabled={ownConfig}>
     <div class="field">
       <label for="tr">Transition</label>
       <select id="tr" value={cfg.transition} onchange={(e) => run((d) => setConfig(d, { transition: val(e) }))}>
@@ -90,6 +104,7 @@
         {#each TRANSITIONS as t}<option value={t}>{t}</option>{/each}
       </select>
     </div>
+    </fieldset>
     <p class="muted">Chaque slide peut remplacer ces valeurs dans ses réglages (barre de droite).</p>
   {:else}
     <p class="muted">Enregistré dans <code>custom.css</code>, chargé après le thème. Les blocs ont la classe <code>.sl-block</code>, leur contenu <code>.sl-block-content</code>.</p>
@@ -98,9 +113,19 @@
       <button class="primary" disabled={css === ui.customCss} onclick={applyCss}>Appliquer</button>
     </div>
   {/if}
+  {/if}
 </Modal>
 
 <style>
+  .cfg {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+  }
+  .cfg:disabled {
+    opacity: 0.5;
+  }
   .tabs {
     display: flex;
     gap: 4px;

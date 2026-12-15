@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import {
     blockType,
     findBlock,
@@ -22,6 +22,7 @@
     insertImage,
     openLayoutPicker,
     run,
+    setEditCommitter,
     setFragmentMode,
     toggleFragment,
     ui,
@@ -99,6 +100,59 @@
     return null;
   }
 
+  /**
+   * Élément de premier niveau d'une slide écrite à la main (hors bloc), sous le pointeur.
+   * Repéré par sa position parmi les enfants de la section, identique dans la copie affichée et dans le modèle.
+   */
+  function flowFromEvent(e: Event): { el: HTMLElement; index: number } | null {
+    for (const el of e.composedPath()) {
+      if (!(el instanceof HTMLElement)) continue;
+      const parent = el.parentElement;
+      if (!parent || parent.localName !== 'section' || !parent.parentElement?.classList.contains('slides')) continue;
+      if (el.classList.contains('sl-block') || (el.localName === 'aside' && el.classList.contains('notes'))) return null;
+      return { el, index: [...parent.children].indexOf(el) };
+    }
+    return null;
+  }
+
+  const FLOW = 'flow:';
+
+  function flowElement(id: string): HTMLElement | null {
+    const index = Number(id.slice(FLOW.length));
+    const section = host.shadowRoot?.querySelector('.slides > section');
+    return (section?.children[index] as HTMLElement | undefined) ?? null;
+  }
+
+  async function startFlowEdit(index: number) {
+    if (slideIsLocked) return;
+    commitEdit();
+    ui.selection = [];
+    ui.editingId = `${FLOW}${index}`;
+    await tick();
+    const el = flowElement(ui.editingId);
+    const model = findSlide(doc(), ui.slideId)?.children[index];
+    if (!el || !model) return;
+    // La copie affichée porte la coloration du code : on édite le HTML du modèle, pas cette copie.
+    el.innerHTML = model.innerHTML;
+    el.setAttribute('contenteditable', 'true');
+    el.setAttribute('data-gui-flow-edit', '');
+    el.focus();
+  }
+
+  function commitFlowEdit(id: string) {
+    const el = flowElement(id);
+    ui.editingId = null;
+    if (!el) return;
+    el.removeAttribute('contenteditable');
+    el.removeAttribute('data-gui-flow-edit');
+    const html = el.innerHTML;
+    const index = Number(id.slice(FLOW.length));
+    run((d) => {
+      const target = findSlide(d, ui.slideId)?.children[index];
+      if (target && target.innerHTML !== html) target.innerHTML = html;
+    });
+  }
+
   function applyTemp(id: string, f: Frame) {
     const el = stageBlock(host, id);
     if (!el) return;
@@ -129,6 +183,7 @@
   export function commitEdit() {
     const id = ui.editingId;
     if (!id) return;
+    if (id.startsWith(FLOW)) return commitFlowEdit(id);
     const blockEl = stageBlock(host, id);
     const el = blockEl?.querySelector('.sl-block-content') as HTMLElement | null;
     if (!el) {
@@ -159,6 +214,10 @@
 
     if (ui.editingId) {
       if (id === ui.editingId) return; // clic dans le texte en cours d'édition
+      if (ui.editingId.startsWith(FLOW)) {
+        const el = flowElement(ui.editingId);
+        if (el && e.composedPath().includes(el)) return;
+      }
       commitEdit();
     }
     const model = id ? findBlock(doc(), id) : null;
@@ -333,7 +392,29 @@
     if (ui.fragmentMode) return;
     const el = blockFromEvent(e);
     const id = el?.getAttribute('data-block-id');
-    if (id && id !== ui.editingId) startEdit(id);
+    if (id) {
+      if (id !== ui.editingId) startEdit(id);
+      return;
+    }
+    const flow = flowFromEvent(e);
+    if (flow && ui.editingId !== `${FLOW}${flow.index}`) startFlowEdit(flow.index);
+  }
+
+  // Sauvegarder (⌘S, Présenter, Exporter, Accueil) termine d'abord l'édition de texte en cours.
+  onMount(() => {
+    setEditCommitter(commitEdit);
+    wrap.addEventListener('click', onClick);
+  });
+  onDestroy(() => setEditCommitter(null));
+
+  function onInput() {
+    // Texte tapé mais pas encore dans le modèle : non enregistré (avertissement en quittant la page).
+    if (ui.editingId) ui.saveState = 'pending';
+  }
+
+  function onClick(e: MouseEvent) {
+    // Les liens de la slide ne s'ouvrent pas dans l'éditeur.
+    if (e.composedPath().some((el) => el instanceof HTMLAnchorElement)) e.preventDefault();
   }
 
   function onDrop(e: DragEvent) {
@@ -372,6 +453,7 @@
   bind:clientHeight={wrapH}
   onpointerdown={onPointerDown}
   ondblclick={onDblClick}
+  oninput={onInput}
   ondragover={(e) => e.preventDefault()}
   ondrop={onDrop}
   onfocusout={onFocusOut}

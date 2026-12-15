@@ -49,7 +49,7 @@ import {
 } from '../core/ops';
 import type { ShapeKind } from '../core/deck';
 import { serializeElement } from '../core/serialize';
-import { setDeckCss } from './stage';
+import { applyDeckStyles, clearDeckStyles, loadDeckStyles, setDeckCenter, setDeckCss } from './stage';
 
 export type Panel = null | 'slide' | 'notes' | 'layers' | 'fragments';
 export type Dialog = null | 'settings' | 'style' | 'markdown' | 'export' | 'shortcuts' | 'layout';
@@ -93,7 +93,9 @@ export function doc(): Document {
 }
 
 function refreshCss() {
-  if (_editor) setDeckCss(getThemeCssText(_editor.doc), ui.customCss);
+  if (!_editor) return;
+  setDeckCss(getThemeCssText(_editor.doc), ui.customCss);
+  setDeckCenter(getConfig(_editor.doc).center);
 }
 
 /** Après une modification ou une annulation : sélection et slide courante restent valides. */
@@ -105,20 +107,33 @@ function reconcile() {
     const b = findBlock(d, id);
     return b && parentSlide(b) === s;
   });
-  if (ui.editingId && !findBlock(d, ui.editingId)) ui.editingId = null;
+  if (ui.editingId && !ui.editingId.startsWith('flow:') && !findBlock(d, ui.editingId)) ui.editingId = null;
 }
+
+/** Numéro de l'ouverture en cours : une ouverture dépassée par une autre s'arrête sans rien toucher. */
+let openGen = 0;
 
 export async function openDeck(id: string) {
   closeDeck();
+  const gen = ++openGen;
   const data = await api.loadDeck(id);
-  _editor = new Editor(data.html);
+  if (gen !== openGen) return;
+  const editor = new Editor(data.html);
+  const styles = await loadDeckStyles(editor.doc);
+  if (gen !== openGen) return;
+  _editor = editor;
   ui.deckId = id;
   ui.customCss = data.customCss;
   ui.slideId = slideId(allSlides(_editor.doc)[0]);
   ui.selection = [];
   ui.editingId = null;
+  ui.arrange = false;
+  ui.fragmentMode = false;
+  ui.panel = null;
+  ui.dialog = null;
   ui.warnings = _editor.report.warnings;
   ui.saveState = 'saved';
+  applyDeckStyles(styles);
   refreshCss();
   unsub = _editor.subscribe(() => {
     reconcile();
@@ -126,16 +141,17 @@ export async function openDeck(id: string) {
     ui.version++;
     scheduleSave();
   });
-  // La normalisation a pu compléter le fichier : on l'enregistre.
-  if (_editor.html() !== data.html) scheduleSave();
+  // Ouvrir un deck ne l'écrit pas : le fichier n'est réécrit qu'après une vraie modification.
   ui.version++;
 }
 
 export function closeDeck() {
+  openGen++;
   unsub?.();
   unsub = null;
   _editor = null;
   ui.deckId = '';
+  clearDeckStyles();
 }
 
 // ---------------------------------------------------------------- sauvegarde
@@ -149,7 +165,15 @@ export function scheduleSave(delay = 800) {
   saveTimer = setTimeout(() => void saveNow(), delay);
 }
 
+/** Termine l'édition de texte en cours (fourni par le canevas) : le texte tapé entre dans le modèle. */
+let commitActiveEdit: (() => void) | null = null;
+
+export function setEditCommitter(fn: (() => void) | null) {
+  commitActiveEdit = fn;
+}
+
 export async function saveNow(): Promise<void> {
+  if (ui.editingId) commitActiveEdit?.();
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
   if (!_editor) return;

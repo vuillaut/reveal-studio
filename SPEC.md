@@ -257,7 +257,9 @@ Live streaming, phone remote control, shared cursor and annotations: see §13.
 
 ### 10.2 reveal.js HTML
 
-Paste or open a reveal.js `index.html`. `<section>` elements become slides. Blocks produced by the tool are kept as is; any other content becomes a raw HTML block (see §8.4). Phase V2, mostly useful to recover hand-written reveal.js decks.
+Open a hand-written reveal.js `index.html` in place. `<section>` elements become slides. Content outside blocks stays where it is, as flow content: wrapping it in a block would break the deck's own layout (theme padding, `section > …` selectors). The canvas renders it with the deck's own stylesheets, and double-clicking a top-level element edits its text in place.
+
+Such a deck keeps its own configuration and theme: the editor reads the size from its `Reveal.initialize({...})` call, adds neither `#reveal-config` nor `#gui-theme`, and greys out the settings and style dialogs, which would have no effect. The first block added to it links `lib/gui-blocks.css` (block geometry only, no theme), and the server copies that single file into the deck folder.
 
 ### 10.3 PDF / PowerPoint as images
 
@@ -352,11 +354,13 @@ Every change goes through a **command** (`moveBlocks`, `setFragment`, `addSlide`
 A `normalize(document)` function runs on load and after every external change. It:
 
 - generates missing slide and block ids;
-- wraps any direct content of a `<section>` that is not inside a `.sl-block` into a "raw HTML" block (§8.4), so it stays selectable and movable;
+- leaves direct content of a `<section>` that is not inside a `.sl-block` in place (§10.2), and removes the full-slide raw HTML blocks that earlier versions wrapped around it;
 - puts block `style` properties in a fixed order;
 - reports invalid HTML and missing media, without crashing and without rewriting the file.
 
 It keeps everything else: unknown attributes, classes and comments stay in place. It is idempotent: `normalize(normalize(x))` = `normalize(x)`.
+
+Opening a deck never writes it: the normalized file is saved only after the first real change.
 
 ### 12.6 Serialization
 
