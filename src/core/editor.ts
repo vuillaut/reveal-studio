@@ -47,9 +47,9 @@ export class Editor {
   exec(fn: (doc: Document) => void, mergeKey?: string): boolean {
     const before = this.html();
     fn(this.doc);
+    if (this.html() === before) return false;
+    // Dans la même étape d'annulation que la modification qui l'a rendu nécessaire.
     ensureBlockStyles(this.doc);
-    const after = this.html();
-    if (before === after) return false;
     const now = Date.now();
     const merge = mergeKey && mergeKey === this.lastMergeKey && now - this.lastMergeAt < 1500;
     if (!merge) this.past.push(before);

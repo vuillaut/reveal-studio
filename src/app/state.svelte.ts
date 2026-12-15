@@ -49,7 +49,7 @@ import {
 } from '../core/ops';
 import type { ShapeKind } from '../core/deck';
 import { serializeElement } from '../core/serialize';
-import { clearDeckStyles, loadDeckStyles, setDeckCss } from './stage';
+import { applyDeckStyles, clearDeckStyles, loadDeckStyles, setDeckCss } from './stage';
 
 export type Panel = null | 'slide' | 'notes' | 'layers' | 'fragments';
 export type Dialog = null | 'settings' | 'style' | 'markdown' | 'export' | 'shortcuts' | 'layout';
@@ -108,10 +108,18 @@ function reconcile() {
   if (ui.editingId && !ui.editingId.startsWith('flow:') && !findBlock(d, ui.editingId)) ui.editingId = null;
 }
 
+/** Numéro de l'ouverture en cours : une ouverture dépassée par une autre s'arrête sans rien toucher. */
+let openGen = 0;
+
 export async function openDeck(id: string) {
   closeDeck();
+  const gen = ++openGen;
   const data = await api.loadDeck(id);
-  _editor = new Editor(data.html);
+  if (gen !== openGen) return;
+  const editor = new Editor(data.html);
+  const styles = await loadDeckStyles(editor.doc);
+  if (gen !== openGen) return;
+  _editor = editor;
   ui.deckId = id;
   ui.customCss = data.customCss;
   ui.slideId = slideId(allSlides(_editor.doc)[0]);
@@ -123,7 +131,7 @@ export async function openDeck(id: string) {
   ui.dialog = null;
   ui.warnings = _editor.report.warnings;
   ui.saveState = 'saved';
-  await loadDeckStyles(_editor.doc);
+  applyDeckStyles(styles);
   refreshCss();
   unsub = _editor.subscribe(() => {
     reconcile();
@@ -136,6 +144,7 @@ export async function openDeck(id: string) {
 }
 
 export function closeDeck() {
+  openGen++;
   unsub?.();
   unsub = null;
   _editor = null;

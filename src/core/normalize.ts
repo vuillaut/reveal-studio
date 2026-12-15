@@ -153,9 +153,11 @@ function unwrapAutoBlocks(section: Element, width: number, height: number, repor
     const st = parseStyle(block.getAttribute('style'));
     const frame = [...st.entries()].map(([k, v]) => `${k}:${v}`).join(';');
     if (frame !== `left:0px;top:0px;width:${width}px;height:${height}px`) continue;
-    const kids = [...block.children];
-    const content = kids[0];
-    if (kids.length !== 1 || !content.classList.contains('sl-block-content') || content.attributes.length !== 1) continue;
+    // Le bloc ne contient que l'enveloppe telle que l'éditeur l'écrivait, sans rien à côté.
+    const others = [...block.childNodes].filter((n) => !(n.nodeType === 3 && !(n.nodeValue || '').trim()));
+    const content = others[0];
+    if (others.length !== 1 || !(content instanceof Element)) continue;
+    if (content.localName !== 'div' || content.attributes.length !== 1 || content.className !== 'sl-block-content') continue;
     block.replaceWith(...content.childNodes);
     report.warnings.push('Bloc HTML ajouté par une version précédente de l’éditeur retiré : la slide retrouve sa mise en page.');
   }
@@ -174,8 +176,10 @@ export function normalize(doc: Document): NormalizeReport {
       s.setAttribute('data-slide-id', id);
     }
     slideIds.add(id);
-    unwrapAutoBlocks(s, cfg.width, cfg.height, report);
     for (const child of [...s.children]) if (isBlock(child)) normalizeBlock(child, blockIds, report);
+    // Après la réparation des blocs : un bloc réparé qui a la forme de l'enveloppe est retiré dès ce
+    // passage, et non au suivant (normalize reste idempotente).
+    unwrapAutoBlocks(s, cfg.width, cfg.height, report);
   }
   report.warnings = [...new Set(report.warnings)];
   return report;

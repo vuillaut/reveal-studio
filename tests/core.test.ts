@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allSlides,
+  DEFAULT_CONFIG,
   findBlock,
   getBlocks,
   getCode,
@@ -113,6 +114,43 @@ describe('normalize', () => {
     expect(rep.warnings.length).toBe(1);
   });
 
+  it('garde un bloc pleine slide qui n’a pas exactement la forme de l’enveloppe', () => {
+    const block = (inner: string) =>
+      `<div class="sl-block" data-block-id="b-1" data-block-type="html" style="left: 0px; top: 0px; width: 960px; height: 700px">${inner}</div>`;
+    for (const inner of [
+      '<div class="sl-block-content custom"><p>a</p></div>',
+      '<section class="sl-block-content"><p>a</p></section>',
+    ]) {
+      const doc = parseHtml(`<div class="reveal"><div class="slides"><section>${block(inner)}</section></div></div>`);
+      normalize(doc);
+      expect(getBlocks(allSlides(doc)[0])).toHaveLength(1);
+    }
+  });
+
+  it('garde le texte et les commentaires posés à côté du contenu de l’enveloppe', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section>' +
+        '<div class="sl-block" data-block-id="b-1" data-block-type="html" style="left: 0px; top: 0px; width: 960px; height: 700px"><div class="sl-block-content"><p>a</p></div><!-- note -->dehors</div>' +
+        '</section></div></div>',
+    );
+    normalize(doc);
+    const s = allSlides(doc)[0];
+    expect(getBlocks(s)).toHaveLength(0);
+    expect(s.innerHTML).toBe('<p>a</p><!-- note -->dehors');
+  });
+
+  it('reste idempotent quand un bloc réparé a la forme de l’enveloppe', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section>' +
+        '<div class="sl-block" data-block-type="html" style="left: 0px; top: 0px; width: 960px; height: 700px"><p>a</p></div>' +
+        '</section></div></div>',
+    );
+    normalize(doc);
+    const once = serialize(doc);
+    normalize(doc);
+    expect(serialize(doc)).toBe(once);
+  });
+
   it('génère de nouveaux ids pour les doublons', () => {
     const doc = parseHtml(
       '<div class="reveal"><div class="slides"><section data-slide-id="s-1"></section><section data-slide-id="s-1"></section></div></div>',
@@ -133,6 +171,16 @@ describe('normalize', () => {
     const cfg = getConfig(doc);
     expect([cfg.width, cfg.height, cfg.margin, cfg.center, cfg.transition]).toEqual([1280, 720, 0.04, false, 'fade']);
     expect(cfg.slideNumber).toBe(false);
+  });
+
+  it('ne lit que le premier niveau de l’objet passé à Reveal.initialize', () => {
+    const doc = parseHtml(
+      '<div class="reveal"><div class="slides"><section></section></div></div>' +
+        "<script>const other = { width: 400 };\n" +
+        "Reveal.initialize({\n  // width: 10,\n  plugins: [{ height: 1 }],\n  keyboard: { transition: 'zoom' },\n  'height': 720, width: 1280, /* margin: 0.5, */\n  label: 'a, b: {c}',\n});</script>",
+    );
+    const cfg = getConfig(doc);
+    expect([cfg.width, cfg.height, cfg.transition, cfg.margin]).toEqual([1280, 720, DEFAULT_CONFIG.transition, 0.04]);
   });
 
   it('crée une slide si le deck n’en a pas', () => {
@@ -296,6 +344,18 @@ describe('Editor', () => {
     const studio = new Editor(newDeckHtml('x'));
     studio.exec((doc) => allSlides(doc)[0].appendChild(createTextBlock(doc, { x: 0, y: 0, w: 10, h: 10 }, '<p>a</p>')));
     expect(studio.doc.head.querySelector('link[href="lib/gui-blocks.css"]')).toBeNull();
+  });
+
+  it('ne crée pas d’étape quand la modification ne change rien, même sans gui-blocks.css', () => {
+    const ed = new Editor(
+      '<!doctype html><html><head><title>t</title></head><body><div class="reveal"><div class="slides"><section>' +
+        '<div class="sl-block" data-block-id="b-1" data-block-type="text" style="left: 0px; top: 0px; width: 10px; height: 10px"><div class="sl-block-content">a</div></div>' +
+        '</section></div></div></body></html>',
+    );
+    const before = ed.html();
+    expect(ed.exec(() => {})).toBe(false);
+    expect(ed.html()).toBe(before);
+    expect(ed.canUndo).toBe(false);
   });
 
   it('annule et rétablit', () => {

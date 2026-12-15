@@ -611,7 +611,7 @@ export function getConfig(doc: Document): RevealConfig {
 
 /** Deck créé par reveal-studio : il charge lib/gui.css, qui donne leur sens aux blocs et au thème #gui-theme. */
 export function isStudioDeck(doc: Document): boolean {
-  return !!doc.head.querySelector('link[href$="lib/gui.css"]');
+  return !!doc.head.querySelector('link[href="lib/gui.css"], link[href="./lib/gui.css"]');
 }
 
 export const BLOCKS_CSS_HREF = 'lib/gui-blocks.css';
@@ -622,7 +622,7 @@ export const BLOCKS_CSS_HREF = 'lib/gui-blocks.css';
  */
 export function ensureBlockStyles(doc: Document) {
   if (isStudioDeck(doc) || !doc.querySelector('.slides .sl-block')) return;
-  if (doc.head.querySelector(`link[href="${BLOCKS_CSS_HREF}"]`)) return;
+  if (doc.head.querySelector(`link[href="${BLOCKS_CSS_HREF}"], link[href="./${BLOCKS_CSS_HREF}"]`)) return;
   const link = doc.createElement('link');
   link.setAttribute('rel', 'stylesheet');
   link.setAttribute('href', BLOCKS_CSS_HREF);
@@ -638,24 +638,67 @@ export function hasOwnConfig(doc: Document): boolean {
 }
 
 /**
- * Réglages littéraux d'un appel `Reveal.initialize({...})` écrit à la main
- * (`width: 1280`, `center: false`, `transition: 'fade'`…). Les valeurs calculées sont ignorées.
+ * Réglages littéraux de l'objet passé à `Reveal.initialize({...})` dans un deck écrit à la main
+ * (`width: 1280`, `center: false`, `transition: 'fade'`…). Seules les propriétés de premier niveau
+ * de cet objet comptent ; les valeurs calculées et les objets imbriqués sont ignorés.
  */
 export function inlineConfig(doc: Document): Partial<RevealConfig> {
-  const script = [...doc.querySelectorAll('script:not([src])')].find((s) =>
-    /Reveal\.initialize\s*\(/.test(s.textContent || ''),
-  );
   const out: Record<string, unknown> = {};
-  if (!script) return out;
-  const text = script.textContent || '';
-  const re = /(?:^|[\s{,])([A-Za-z]+)\s*:\s*(-?\d+(?:\.\d+)?|true|false|'[^'\n]*'|"[^"\n]*")\s*(?=[,}\n])/g;
-  for (const m of text.matchAll(re)) {
-    const key = m[1];
-    if (!(key in DEFAULT_CONFIG) || key in out) continue;
-    const raw = m[2];
-    out[key] = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+  for (const script of doc.querySelectorAll('script:not([src])')) {
+    const text = script.textContent || '';
+    const call = /Reveal\.initialize\s*\(\s*\{/.exec(text);
+    if (!call) continue;
+    const body = topLevelText(text, call.index + call[0].length);
+    const re = /(?:^|,)\s*(?:([A-Za-z]+)|'([A-Za-z]+)'|"([A-Za-z]+)")\s*:\s*(-?\d+(?:\.\d+)?|true|false|'[^'\n]*'|"[^"\n]*")\s*(?=,|$)/g;
+    for (const m of body.matchAll(re)) {
+      const key = m[1] || m[2] || m[3];
+      if (!(key in DEFAULT_CONFIG) || key in out) continue;
+      const raw = m[4];
+      out[key] = raw === 'true' ? true : raw === 'false' ? false : /^['"]/.test(raw) ? raw.slice(1, -1) : Number(raw);
+    }
+    break;
   }
   return out as Partial<RevealConfig>;
+}
+
+/**
+ * Texte d'un littéral objet JS qui commence juste après `{` en `from`, réduit à son premier niveau :
+ * commentaires retirés, contenu des accolades, crochets et parenthèses imbriqués remplacé par `_`.
+ */
+function topLevelText(src: string, from: number): string {
+  let out = '';
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      const e = src.indexOf('*/', i + 2);
+      i = e < 0 ? src.length : e + 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
+      if (depth === 0) out += src.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (c === '{' || c === '[' || c === '(') {
+      if (depth === 0) out += '_';
+      depth++;
+      continue;
+    }
+    if (c === '}' || c === ']' || c === ')') {
+      if (depth === 0) break;
+      depth--;
+      continue;
+    }
+    if (depth === 0) out += c;
+  }
+  return out;
 }
 
 export function configJson(cfg: object): string {

@@ -101,10 +101,11 @@ export async function createServer({ decksDir, distDir, logger = false }) {
    */
   async function ensureLib(dir, refresh = true) {
     const html = await fs.readFile(path.join(dir, 'index.html'), 'utf8').catch(() => '');
-    const studio = html.includes('href="lib/gui.css"');
+    const links = (name) => new RegExp(`<link\\b[^>]*\\shref\\s*=\\s*["']?(\\./)?lib/${name.replace('.', '\\.')}["'\\s>]`, 'i').test(html);
+    const studio = links('gui.css');
     let files;
     if (studio) files = libFiles();
-    else if (html.includes('href="lib/gui-blocks.css"')) files = [[path.join(ROOT, 'deck-assets/gui-blocks.css'), 'lib/gui-blocks.css']];
+    else if (links('gui-blocks.css')) files = [[path.join(ROOT, 'deck-assets/gui-blocks.css'), 'lib/gui-blocks.css']];
     else return;
     for (const [src, rel] of files) {
       const dest = path.join(dir, rel);

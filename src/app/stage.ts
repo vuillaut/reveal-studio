@@ -72,91 +72,177 @@ export function setDeckCss(themeCss: string, customCss: string) {
 
 // `:root`, `html` et `body` du deck désignent ici l'élément racine de la scène.
 const ROOT_SELECTOR = /(^|[\s>+~,(])(?:html|body)(?=$|[\s.:#[>+~,)])|:root\b/g;
+// `html body …` devient `.gui-root .gui-root …` : les deux ne font qu'un élément ici.
+const ROOT_CHAIN = /\.gui-root([^\s>+~,()]*)(?:\s*>\s*|\s+)\.gui-root/g;
+
+export function rootSelector(selector: string): string {
+  let next = selector.replace(ROOT_SELECTOR, (m, pre) => (m === ':root' ? '.gui-root' : `${pre}.gui-root`));
+  for (let prev = ''; prev !== next; ) {
+    prev = next;
+    next = next.replace(ROOT_CHAIN, '.gui-root$1');
+  }
+  return next;
+}
 
 function rewriteSelectors(rules: CSSRuleList) {
   for (const rule of [...rules]) {
     if (rule instanceof CSSStyleRule) {
-      const next = rule.selectorText.replace(ROOT_SELECTOR, (m, pre) => (m === ':root' ? '.gui-root' : `${pre}.gui-root`));
+      const next = rootSelector(rule.selectorText);
       if (next !== rule.selectorText) rule.selectorText = next;
     }
     if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) rewriteSelectors((rule as CSSGroupingRule).cssRules);
   }
 }
 
-/** Fichiers que l'éditeur fournit déjà (lib/ de reveal-studio, custom.css géré à part). */
-function providedByEditor(href: string): boolean {
-  return /^(\.\/)?(lib\/|custom\.css$)/.test(href);
+/**
+ * Feuilles que l'éditeur fournit déjà : tout lib/ pour un deck reveal-studio, lib/gui-blocks.css sinon.
+ * custom.css est géré à part.
+ */
+function providedByEditor(href: string, studio: boolean): boolean {
+  if (/^(\.\/)?custom\.css$/.test(href)) return true;
+  return studio ? /^(\.\/)?lib\//.test(href) : /^(\.\/)?lib\/gui-blocks\.css$/.test(href);
 }
 
+async function fetchText(url: string): Promise<string> {
+  try {
+    const res = await fetch(url);
+    return res.ok ? await res.text() : '';
+  } catch {
+    return '';
+  }
+}
+
+const URL_FN = /url\(\s*(["']?)([^"')]+)\1\s*\)/g;
+const IMPORT = /@import\s+(?:url\(\s*(["']?)([^"')]+)\1\s*\)|(["'])([^"']+)\3)\s*([^;]*);/g;
+
 /**
- * Charge le CSS du deck pour le rendu des slides. Les URL relatives se résolvent depuis l'emplacement
- * de chaque feuille. Une feuille introuvable est ignorée.
+ * CSS rendu autonome : url() rendues absolues depuis `base`, @import remplacés par le contenu
+ * des feuilles importées (replaceSync ignore les @import). `chain` évite les boucles.
  */
-export async function loadDeckStyles(doc: Document) {
-  const sources: { text: string; base: string }[] = [];
+async function inlineCss(text: string, base: string, chain: Set<string> = new Set()): Promise<string> {
+  const abs = (u: string) => {
+    try {
+      return /^(data:|#)/.test(u) ? u : new URL(u, base).href;
+    } catch {
+      return u;
+    }
+  };
+  text = text.replace(/@charset\s+[^;]+;/gi, '');
+  const imports = [...text.matchAll(IMPORT)];
+  const parts = await Promise.all(
+    imports.map(async (m) => {
+      const url = abs(m[2] || m[4]);
+      if (chain.has(url)) return '';
+      const inner = await inlineCss(await fetchText(url), url, new Set([...chain, url]));
+      const media = m[5].trim();
+      // layer() et supports() ne sont pas repris : la feuille est importée sans condition.
+      return media && !/^(layer|supports)\b/.test(media) ? `@media ${media} {\n${inner}\n}` : inner;
+    }),
+  );
+  let i = 0;
+  text = text.replace(IMPORT, () => parts[i++]);
+  // Les url() des feuilles importées sont déjà absolues : les rendre absolues une deuxième fois ne les change pas.
+  return text.replace(URL_FN, (_m, _q, u) => `url("${abs(u.trim())}")`);
+}
+
+/** Classes et id des conteneurs du deck (`<html>`, `<body>`, `.reveal`), que ses sélecteurs peuvent viser. */
+interface Context {
+  rootClasses: string[];
+  rootId: string;
+  revealClasses: string[];
+  revealId: string;
+}
+
+export interface DeckStyles {
+  studio: boolean;
+  sheets: CSSStyleSheet[];
+  fonts: CSSStyleSheet[];
+  context: Context;
+}
+
+const classes = (el: Element | null) => [...(el?.classList ?? [])];
+
+/**
+ * Charge le CSS du deck pour le rendu des slides, sans l'appliquer (voir applyDeckStyles).
+ * Les URL relatives se résolvent depuis l'emplacement de chaque feuille. Une feuille introuvable est ignorée.
+ */
+export async function loadDeckStyles(doc: Document): Promise<DeckStyles> {
+  const studio = isStudioDeck(doc);
+  const sources: { text: string | null; base: string; media: string }[] = [];
   const base = document.baseURI;
   for (const el of doc.head.children) {
+    const media = el.getAttribute('media') || '';
     if (el.localName === 'style' && el.id !== 'gui-theme') {
-      sources.push({ text: el.textContent || '', base });
+      sources.push({ text: el.textContent || '', base, media });
     } else if (el.localName === 'link' && /(^|\s)stylesheet(\s|$)/i.test(el.getAttribute('rel') || '')) {
       const href = el.getAttribute('href') || '';
-      if (!href || providedByEditor(href)) continue;
-      const url = new URL(href, base).href;
-      sources.push({ text: '', base: url });
+      if (!href || providedByEditor(href, studio)) continue;
+      sources.push({ text: null, base: new URL(href, base).href, media });
     }
   }
   const texts = await Promise.all(
-    sources.map(async (src) => {
-      if (src.text || src.base === base) return src.text;
-      try {
-        const res = await fetch(src.base);
-        return res.ok ? await res.text() : '';
-      } catch {
-        return '';
-      }
-    }),
+    sources.map(async (src) => inlineCss(src.text ?? (await fetchText(src.base)), src.base, new Set([src.base]))),
   );
   const out: CSSStyleSheet[] = [];
   const fonts: CSSStyleSheet[] = [];
   texts.forEach((text, i) => {
     if (!text.trim()) return;
-    const baseURL = sources[i].base;
-    const sheet = new CSSStyleSheet({ baseURL });
+    const { base: baseURL, media } = sources[i];
+    const sheet = new CSSStyleSheet({ baseURL, media });
     try {
       sheet.replaceSync(text);
     } catch {
       return;
     }
+    // Les @font-face ne fonctionnent pas dans un shadow DOM : elles vont sur la page (url() déjà absolues).
     const faces: string[] = [];
     for (let k = sheet.cssRules.length - 1; k >= 0; k--) {
       const r = sheet.cssRules[k];
       if (r instanceof CSSFontFaceRule) {
-        // Chrome résout les url() d'une feuille adoptée par la page depuis la page, pas depuis baseURL.
-        faces.unshift(
-          r.cssText.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (_m, _q, u) => `url("${new URL(u, baseURL).href}")`),
-        );
+        faces.unshift(r.cssText);
         sheet.deleteRule(k);
       }
     }
     if (faces.length) {
-      const f = new CSSStyleSheet({ baseURL });
+      const f = new CSSStyleSheet({ baseURL, media });
       f.replaceSync(faces.join('\n'));
       fonts.push(f);
     }
     rewriteSelectors(sheet.cssRules);
     out.push(sheet);
   });
+  const reveal = doc.querySelector('.reveal');
+  return {
+    studio,
+    sheets: out,
+    fonts,
+    context: {
+      rootClasses: [...classes(doc.documentElement), ...classes(doc.body)],
+      rootId: doc.body?.id || doc.documentElement.id || '',
+      revealClasses: classes(reveal).filter((c) => c !== 'reveal'),
+      revealId: reveal?.id || '',
+    },
+  };
+}
+
+const EMPTY_CONTEXT: Context = { rootClasses: [], rootId: '', revealClasses: [], revealId: '' };
+let context = EMPTY_CONTEXT;
+
+/** Applique le CSS chargé par loadDeckStyles. */
+export function applyDeckStyles(styles: DeckStyles) {
   clearDeckStyles();
-  studioDeck = isStudioDeck(doc);
-  deckSheets = out;
-  fontSheets = fonts;
-  if (fonts.length) document.adoptedStyleSheets = [...document.adoptedStyleSheets, ...fonts];
+  studioDeck = styles.studio;
+  deckSheets = styles.sheets;
+  fontSheets = styles.fonts;
+  context = styles.context;
+  if (fontSheets.length) document.adoptedStyleSheets = [...document.adoptedStyleSheets, ...fontSheets];
 }
 
 /** Retire le CSS du deck (à la fermeture). */
 export function clearDeckStyles() {
   deckSheets = [];
   studioDeck = true;
+  context = EMPTY_CONTEXT;
   if (fontSheets.length) {
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !fontSheets.includes(s));
   }
@@ -183,6 +269,8 @@ export function renderSlide(host: HTMLElement, section: Element, o: StageOptions
   // Même imbrication qu'une page reveal.js : racine (html/body/.reveal-viewport) > .reveal > .slides > section.
   const viewport = document.createElement('div');
   viewport.className = 'gui-root reveal-viewport';
+  viewport.classList.add(...context.rootClasses);
+  if (context.rootId) viewport.id = context.rootId;
   const state = section.getAttribute('data-state');
   if (state) viewport.classList.add(...state.split(/\s+/).filter(Boolean));
   viewport.style.width = `${o.width}px`;
@@ -190,6 +278,8 @@ export function renderSlide(host: HTMLElement, section: Element, o: StageOptions
   viewport.style.transform = `scale(${o.scale})`;
   const stage = document.createElement('div');
   stage.className = studioDeck ? 'reveal gui-stage gui-studio' : 'reveal gui-stage';
+  stage.classList.add(...context.revealClasses);
+  if (context.revealId) stage.id = context.revealId;
 
   const bg = document.createElement('div');
   bg.className = 'slide-bg';
